@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Уровни и ликвидации</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+/* VOICE: трейдерский терминал, плотный и спокойный
+   IDEA: экран биржевого стакана — стены заявок как горизонтальные «тепловые» полосы
+   PICTURE: свечной график со шлейфами стен Binance и барами ликвидаций Hyperliquid справа
+   COLOUR/TYPE: ночной #0f1217, янтарь = сопротивление, бирюза = поддержка, роза/мята = ликвидации; Inter Tight + JetBrains Mono
+   LAYOUT: график слева на всю высоту, справа панель с вкладками; на телефоне — стопкой */
+:root{color-scheme:dark;--bg:#0f1217;--panel:#151a21;--line:#252c36;--ink:#e6eaf0;--mute:#8b94a3;--ask:#f0be32;--bid:#38c8e6;--long:#ff5c7a;--short:#2fd39a;--accent:#4c7dff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.mono,.num{font-family:"JetBrains Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;padding:14px max(2vw,12px);border-bottom:1px solid var(--line)}
+h1{font:700 20px/1.1 "Inter Tight",sans-serif;margin:0;letter-spacing:.01em}
+h1 small{display:block;font:500 12px Inter;color:var(--mute);margin-top:3px}
+.px{font:500 26px/1 "JetBrains Mono",monospace;white-space:nowrap}
+.chg{font:500 15px "JetBrains Mono",monospace;margin-left:8px}
+.up{color:var(--short)}.dn{color:var(--long)}
+select,input,button{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;min-height:40px;padding:0 12px}
+input[type=number]{width:96px}input[type=text]{width:100%}
+button{cursor:pointer}button:hover,select:hover{border-color:#3a4452}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-left:auto}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;border-radius:0;min-height:38px;background:transparent;color:var(--mute);padding:0 11px}
+.seg button.on{background:#232a35;color:var(--ink)}
+.chk{display:inline-flex;gap:7px;align-items:center;color:var(--mute);font-size:14px;cursor:pointer;min-height:40px}
+.chk input{width:18px;height:18px;min-height:0;accent-color:var(--accent)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:0;min-height:calc(100vh - 70px)}
+.left{border-right:1px solid var(--line);display:flex;flex-direction:column}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;padding:8px 14px;font-size:13px;color:var(--mute);border-bottom:1px solid var(--line)}
+.legend i{display:inline-block;width:14px;height:4px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.legend .dot{width:9px;height:9px;border-radius:50%}
+.fig{position:relative;flex:1;min-height:440px}
+#main{position:absolute;inset:0}
+#ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.ohlc{position:absolute;left:10px;top:8px;z-index:3;font:12.5px "JetBrains Mono",monospace;color:var(--mute);pointer-events:none;background:rgba(15,18,23,.75);padding:3px 7px;border-radius:6px}
+.ohlc b{font-weight:500}
+.imb{border-top:1px solid var(--line)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;padding:8px 12px}
+.chip{display:inline-flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:4px 12px;font:13.5px "JetBrains Mono",monospace;white-space:nowrap}
+.chip i{width:9px;height:9px;border-radius:50%}
+.imbfig{position:relative;height:150px}#imbc{position:absolute;inset:0}
+.imbnote{padding:0 12px 8px;font-size:12.5px;color:var(--mute)}
+aside{display:flex;flex-direction:column;background:var(--panel);max-height:calc(100vh - 70px);position:sticky;top:0}
+.tabs{display:flex;border-bottom:1px solid var(--line)}
+.tabs button{flex:1;border:0;border-radius:0;background:transparent;color:var(--mute);min-height:46px;border-bottom:2px solid transparent;font-weight:500}
+.tabs button.on{color:var(--ink);border-bottom-color:var(--accent)}
+.pane{overflow-y:auto;padding:12px;flex:1;display:none}.pane.on{display:block}
+.sub{font-size:12.5px;color:var(--mute);margin:2px 0 10px}
+h3{font:600 14px "Inter Tight",sans-serif;margin:14px 0 6px;color:var(--mute)}
+.lv{display:grid;grid-template-columns:96px minmax(0,1fr) 62px;gap:8px;align-items:center;font-size:13px;padding:4px 0}
+.lv .bar{height:8px;border-radius:4px;background:#232a35;overflow:hidden}.lv .bar i{display:block;height:100%}
+.lv .r{text-align:right;color:var(--mute)}
+.card{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px;background:#11161c}
+.card .t{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+.card .t b{font-weight:600}
+.card.long .t b{color:var(--long)}.card.short .t b{color:var(--short)}
+.badge{font-size:12px;border-radius:6px;padding:1px 7px;background:#2a3140;color:var(--mute);white-space:nowrap}
+.badge.liq{background:#e5484d;color:#fff}.badge.prob{background:#8a5a12;color:#fff}
+.card .w{color:var(--ask);font-size:13px}
+.card .n{font-size:12.5px;color:var(--mute)}
+.pos{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font:12.5px "JetBrains Mono",monospace;color:var(--mute);border-top:1px solid var(--line);margin-top:8px;padding-top:8px}
+.pos a{color:var(--ink);text-decoration:none}.pos a:hover{text-decoration:underline}
+.pos .f{margin-left:auto}
+.pos button{min-height:30px;font-size:12px;padding:0 10px;border-radius:8px}
+.pos button.on{background:#183d33;border-color:#2b6b58;color:var(--short)}
+.feed{font:12.5px "JetBrains Mono",monospace}
+.feed div{display:grid;grid-template-columns:64px 74px minmax(0,1fr) 84px;gap:6px;padding:5px 0;border-bottom:1px solid var(--line)}
+.feed .r{text-align:right}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.st{display:flex;flex-wrap:wrap;gap:6px 14px;padding:8px 12px;border-top:1px solid var(--line);font-size:12.5px;color:var(--mute)}
+.st span::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:#566070}
+.st .ok::before{background:var(--short)}.st .bad::before{background:var(--long)}.st .wait::before{background:var(--ask)}
+details{border:1px solid var(--line);border-radius:12px;padding:6px 12px;margin-top:12px}
+summary{cursor:pointer;min-height:36px;display:flex;align-items:center;font-weight:500}
+.set{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 10px;align-items:center;font-size:13.5px;padding:6px 0}
+.empty{color:var(--mute);font-size:13.5px;padding:12px 0}
+@media(max-width:980px){main{grid-template-columns:minmax(0,1fr)}.left{border-right:0}aside{position:static;max-height:none;border-top:1px solid var(--line)}.fig{min-height:58vh}.tools{margin-left:0}}
+@media(max-width:520px){.px{font-size:21px}.lv{grid-template-columns:84px minmax(0,1fr) 56px}.feed div{grid-template-columns:52px 64px minmax(0,1fr) 72px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Уровни и ликвидации<small>Стакан Binance · позиции Hyperliquid · ликвидации Aster</small></h1>
+  <select id="sym" aria-label="Монета"></select>
+  <div><span class="px" id="price">—</span><span class="chg" id="chg"></span></div>
+  <div class="tools">
+    <div class="seg" id="tf" role="group" aria-label="Таймфрейм"></div>
+    <select id="book" aria-label="Стакан">
+      <option value="futures">Стакан: фьючерсы</option>
+      <option value="spot">Стакан: спот</option>
+      <option value="both">Стакан: спот + фьючерсы</option>
+    </select>
+    <label class="chk"><input type="checkbox" id="toBn"> HL по цене Binance</label>
+  </div>
+</header>
+<main>
+  <section class="left">
+    <div class="legend">
+      <span><i style="background:var(--ask)"></i>сопротивление (ask-стены)</span>
+      <span><i style="background:var(--bid)"></i>поддержка (bid-стены)</span>
+      <span><i style="background:var(--long)"></i>ликвидации лонгов HL</span>
+      <span><i style="background:var(--short)"></i>ликвидации шортов HL</span>
+      <span><i class="dot" style="background:var(--long)"></i><i class="dot" style="background:var(--short);margin-left:-3px"></i>ликвидации Aster</span>
+    </div>
+    <div class="fig"><div id="main"></div><canvas id="ov"></canvas><div class="ohlc" id="ohlc"></div></div>
+    <div class="imb">
+      <div class="chips" id="chips"></div>
+      <div class="imbfig"><div id="imbc"></div></div>
+      <div class="imbnote">Дисбаланс стакана в пределах ±1 / 2.5 / 5 % от цены: (bid − ask) / (bid + ask). Плюс — покупателей больше. Копится, пока открыта страница.</div>
+    </div>
+    <div class="st" id="st"><span id="stB" class="wait">Binance</span><span id="stH" class="wait">Hyperliquid</span><span id="stA" class="wait">Aster</span></div>
+  </section>
+  <aside>
+    <div class="tabs" role="tablist">
+      <button class="on" data-t="lv">Уровни</button>
+      <button data-t="hl">Ликвидации HL</button>
+      <button data-t="as">Aster</button>
+    </div>
+    <div class="pane on" id="p-lv">
+      <div class="sub" id="lvSub">Загрузка стакана…</div>
+      <h3>Сопротивление</h3><div id="asks"></div>
+      <h3>Поддержка</h3><div id="bids"></div>
+      <details>
+        <summary>Настройки уровней</summary>
+        <div class="set"><label for="bucket">Шаг группировки, % цены</label><input type="number" id="bucket" step="0.01" min="0.01" max="1"></div>
+        <div class="set"><label for="mult">Стена = во сколько раз крупнее соседних уровней</label><input type="number" id="mult" step="0.5" min="1" max="50"></div>
+      </details>
+    </div>
+    <div class="pane" id="p-hl">
+      <div class="sub" id="hlSub">Сканирую позиции крупных кошельков Hyperliquid…</div>
+      <div class="row">
+        <div class="seg" id="hlSide"><button class="on" data-v="all">Все</button><button data-v="long">Лонги</button><button data-v="short">Шорты</button></div>
+        <label class="chk"><input type="checkbox" id="onlyW"> только «Следим»</label>
+      </div>
+      <div id="hlCards"></div>
+      <details>
+        <summary>Кошельки и настройки</summary>
+        <div class="set"><label for="top">Кошельков из лидерборда</label><input type="number" id="top" min="0" max="600" step="10"></div>
+        <form id="addF" class="row" style="margin-top:6px"><input type="text" id="addA" placeholder="0x… адрес для слежения" aria-label="Адрес кошелька"><button>Добавить</button></form>
+        <div class="sub">Отслеживаемые кошельки опрашиваются всегда, даже вне лидерборда.</div>
+      </details>
+    </div>
+    <div class="pane" id="p-as">
+      <div class="sub">Поток принудительных ордеров Aster (forceOrder). История копится с момента открытия и хранится в этом браузере.</div>
+      <div class="row">
+        <label class="chk"><input type="checkbox" id="allSym"> все монеты</label>
+        <label class="chk">мин. размер $<input type="number" id="minA" min="0" step="1000"></label>
+      </div>
+      <div class="feed" id="feed"></div>
+    </div>
+  </aside>
+</main>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LS={get(k,d){try{const v=localStorage.getItem('lvl_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('lvl_'+k,JSON.stringify(v))}catch(e){}}};
+const S=Object.assign({sym:'BTC',tf:'15m',book:'spot',bucket:0.05,mult:3,top:300,toBn:false,minA:5000,allSym:false,side:'all',onlyW:false},LS.get('cfg',{}));
+const save=()=>LS.set('cfg',S);
+let watch=new Set(LS.get('watch',[]));
+const SYMS=['BTC','ETH','SOL','XRP','DOGE','BNB','HYPE','SUI','LINK','AVAX'];
+const TF={'1m':60,'5m':300,'15m':900,'1h':3600,'4h':14400,'1d':86400};
+const TZ=-new Date().getTimezoneOffset()*60;
+let skew=0;const now=()=>Date.now()+skew; /* поправка часов компьютера по времени сервера Binance */
+const nowS=()=>Math.floor(now()/1000)+TZ;
+/* REST Binance/Aster не отдают CORS-заголовки, поэтому Binance берём через WebSocket API */
+function rpcClient(url){let ws=null,ready=null,seq=0;const pend=new Map();
+  const open=()=>{ws=new WebSocket(url);const me=ws;ready=new Promise((res,rej)=>{me.onopen=res;me.onerror=()=>rej(new Error('нет соединения с '+url.split('/')[2]))});ready.catch(()=>{});
+    me.onmessage=e=>{let j;try{j=JSON.parse(e.data)}catch(x){return}const p=pend.get(j.id);if(!p)return;pend.delete(j.id);j.status===200?p.res(j.result):p.rej(new Error((j.error&&j.error.msg)||('статус '+j.status)))};
+    me.onclose=()=>{for(const p of pend.values())p.rej(new Error('соединение закрыто'));pend.clear();if(ws===me)ws=null}};
+  return async(method,params,ms=15000)=>{if(!ws||ws.readyState>1)open();await ready;const id='r'+(++seq);
+    return new Promise((res,rej)=>{pend.set(id,{res,rej});ws.send(JSON.stringify({id,method,params}));setTimeout(()=>{if(pend.delete(id))rej(new Error('таймаут '+method))},ms)})}}
+const bnSpot=rpcClient('wss://ws-api.binance.com:443/ws-api/v3');
+const bnFut=rpcClient('wss://ws-fapi.binance.com/ws-fapi/v1');
+const HL='https://api.hyperliquid.xyz/info';
+const C={ask:'240,190,50',bid:'56,200,230',long:'255,92,122',short:'47,211,154'};
+
+const fmtP=p=>p==null||!isFinite(p)?'—':p.toLocaleString('ru-RU',p>=100?{minimumFractionDigits:2,maximumFractionDigits:2}:{maximumSignificantDigits:5});
+const usd=v=>{const a=Math.abs(v);return a>=1e9?'$'+(v/1e9).toFixed(2)+' млрд':a>=1e6?'$'+(v/1e6).toFixed(2)+' млн':a>=1e3?'$'+Math.round(v/1e3)+' тыс.':'$'+Math.round(v)};
+const kusd=v=>{const a=Math.abs(v);return a>=1e9?(v/1e9).toFixed(1)+'B':a>=1e6?(v/1e6).toFixed(1)+'M':a>=1e3?Math.round(v/1e3)+'K':Math.round(v)+''};
+const pl=(n,a,b,c)=>{const m=n%10,h=n%100;return m===1&&h!==11?a:m>=2&&m<=4&&(h<12||h>14)?b:c};
+const tm=ms=>{const d=new Date(ms);return d.toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})};
+const hhmm=ms=>new Date(ms).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+const nice=x=>{const e=10**Math.floor(Math.log10(x)),m=x/e;return(m<1.5?1:m<3.5?2:m<7.5?5:10)*e};
+const median=a=>{if(!a.length)return 0;const s=[...a].sort((x,y)=>x-y);return s[s.length>>1]};
+const setSt=(id,cls,txt)=>{const el=$(id);el.className=cls;el.textContent=txt};
+
+async function getJ(urls){let err;for(const u of[].concat(urls)){try{const r=await fetch(u);if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}catch(e){err=e}}throw err}
+async function hl(body){const r=await fetch(HL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(!r.ok)throw new Error('HL '+r.status);return r.json()}
+
+/* ---------- charts ---------- */
+const LW=LightweightCharts;
+const base={autoSize:true,layout:{background:{color:'transparent'},textColor:'#8b94a3',fontFamily:'JetBrains Mono, monospace',fontSize:11},grid:{vertLines:{color:'rgba(255,255,255,.035)'},horzLines:{color:'rgba(255,255,255,.035)'}},rightPriceScale:{borderColor:'#252c36'},timeScale:{borderColor:'#252c36',timeVisible:true},localization:{locale:'ru-RU'}};
+const chart=LW.createChart($('#main'),{...base,crosshair:{mode:0},timeScale:{...base.timeScale,rightOffset:14}});
+const candles=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',borderVisible:false,priceLineColor:'#ef5350'});
+/* шкала цены охватывает стены стакана и ближайшие ликвидации (±4 % от цены) */
+candles.applyOptions({autoscaleInfoProvider:orig=>{const r=orig();if(!r||!last)return r;let lo=r.priceRange.minValue,hi=r.priceRange.maxValue;
+  const near=p=>Math.abs(p-last)/last<0.04;
+  for(const w of walls)if(near(w.p)){lo=Math.min(lo,w.p);hi=Math.max(hi,w.p)}
+  for(const c of clusters())if(!c.done&&near(c.p)){lo=Math.min(lo,c.p);hi=Math.max(hi,c.p)}
+  return{priceRange:{minValue:lo,maxValue:hi},margins:r.margins}}});
+const ichart=LW.createChart($('#imbc'),{...base,timeScale:{...base.timeScale,secondsVisible:false}});
+const ICOL=['#9aa3b0','#ff5c7a','#2fd39a'];
+const iser=ICOL.map(c=>ichart.addLineSeries({color:c,lineWidth:1.5,priceLineVisible:false,lastValueVisible:true,priceFormat:{type:'custom',formatter:v=>v.toFixed(1)}}));
+iser[0].createPriceLine({price:0,color:'#3a4452',lineWidth:1,lineStyle:2,axisLabelVisible:false});
+
+let bars=[],last=0,src='futures',kws=null,gen=0;
+let book=null,walls=[],wallLines=[],hist=[],imbHist=[];
+let hlMid=null,leaders=[],leadersAt=0,hlPos=new Map(),scanned=new Set(),hlBusy=false,hlQueued=false,hlGen=0;
+let aster=LS.get('aster',[]),aws=null;
+
+/* ---------- Binance candles ---------- */
+const mapK=k=>({time:k[0]/1000+TZ,open:+k[1],high:+k[2],low:+k[3],close:+k[4]});
+async function loadBars(g){
+  const s=S.sym+'USDT';
+  const j=await bnSpot('klines',{symbol:s,interval:S.tf,limit:600});if(g!==gen)return;bars=j.map(mapK);
+  candles.setData(bars);last=bars.at(-1).close;showPrice();setMarkers();
+  if(kws){const o=kws;kws=null;o.close()}
+  const ws=new WebSocket(`wss://stream.binance.com:9443/ws/${s.toLowerCase()}@kline_${S.tf}`);kws=ws;
+  ws.onmessage=e=>{if(ws!==kws)return;const m=JSON.parse(e.data),k=m.k;if(!k)return;if(m.E)skew=m.E-Date.now();const b={time:k.t/1000+TZ,open:+k.o,high:+k.h,low:+k.l,close:+k.c};
+    if(bars.length&&bars.at(-1).time===b.time)bars[bars.length-1]=b;else if(!bars.length||b.time>bars.at(-1).time)bars.push(b);
+    candles.update(b);last=b.close;showPrice();};
+  ws.onclose=()=>{if(ws===kws)setTimeout(()=>{if(ws===kws)loadBars(gen)},4000)};
+}
+async function ticker(){try{const j=await bnSpot('ticker.24hr',{symbol:S.sym+'USDT'});const c=+j.priceChangePercent;const el=$('#chg');el.textContent=(c>=0?'+':'')+c.toFixed(2)+' %';el.className='chg '+(c>=0?'up':'dn')}catch(e){}}
+function showPrice(){$('#price').textContent=fmtP(last);document.title=fmtP(last)+' '+S.sym+' · уровни'}
+chart.subscribeCrosshairMove(p=>{const d=p&&p.seriesData&&p.seriesData.get(candles);const b=d||bars.at(-1);if(!b){$('#ohlc').textContent='';return}
+  const ch=(b.close-b.open)/b.open*100,cl=b.close>=b.open?'up':'dn';
+  $('#ohlc').innerHTML=`О <b class="${cl}">${fmtP(b.open)}</b> М <b class="${cl}">${fmtP(b.high)}</b> Н <b class="${cl}">${fmtP(b.low)}</b> З <b class="${cl}">${fmtP(b.close)}</b> <b class="${cl}">${ch>=0?'+':''}${ch.toFixed(2)}%</b>`});
+
+/* ---------- Binance order book → walls ---------- */
+async function loadBook(){
+  const s=S.sym+'USDT';
+  const fut=()=>bnFut('depth',{symbol:s,limit:1000});
+  const spot=()=>bnSpot('depth',{symbol:s,limit:5000});
+  let b;
+  if(S.book==='both'){const r=await Promise.allSettled([fut(),spot()]);const ok=r.filter(x=>x.status==='fulfilled').map(x=>x.value);if(!ok.length)throw r[0].reason;b={bids:ok.flatMap(x=>x.bids),asks:ok.flatMap(x=>x.asks)}}
+  else if(S.book==='spot')b=await spot();
+  else{try{b=await fut()}catch(e){b=await spot()}}
+  return{bids:b.bids.map(([p,q])=>[+p,+q]),asks:b.asks.map(([p,q])=>[+p,+q])};
+}
+function computeWalls(bk,price){
+  const step=nice(price*S.bucket/100),m=new Map();
+  const add=(arr,side)=>{for(const[p,q]of arr){const k=side==='bid'?Math.floor(p/step)*step:Math.ceil(p/step)*step;const key=side+k;const o=m.get(key)||{p:k,side,usd:0};o.usd+=p*q;m.set(key,o)}};
+  add(bk.bids,'bid');add(bk.asks,'ask');
+  const all=[...m.values()],med=median(all.map(o=>o.usd));
+  /* стена = уровень заметно крупнее соседних (±12 ступеней) и крупнее медианы стакана */
+  const pick=side=>{const arr=all.filter(o=>o.side===side).sort((a,b)=>a.p-b.p);
+    return arr.map((o,i)=>{const nb=arr.slice(Math.max(0,i-12),i+13).filter(x=>x!==o).map(x=>x.usd);return{...o,score:o.usd/(median(nb)||med)}})
+      .filter(o=>o.score>=S.mult&&o.usd>=med*1.5).sort((a,b)=>b.usd-a.usd).slice(0,8)};
+  return{step,med,walls:[...pick('ask'),...pick('bid')],lo:Math.min(...bk.bids.map(x=>x[0])),hi:Math.max(...bk.asks.map(x=>x[0]))};
+}
+function imbalance(bk,price){return[1,2.5,5].map(pc=>{const lo=price*(1-pc/100),hi=price*(1+pc/100);let b=0,a=0;for(const[p,q]of bk.bids)if(p>=lo)b+=p*q;for(const[p,q]of bk.asks)if(p<=hi)a+=p*q;return b+a?(b-a)/(b+a)*100:0})}
+let wInfo=null;
+async function bookTick(g){
+  try{
+    const bk=await loadBook();if(g!==gen||!last)return;book=bk;
+    wInfo=computeWalls(bk,last);walls=wInfo.walls;
+    hist.push({t:nowS(),walls:walls.map(w=>({p:w.p,side:w.side,usd:w.usd}))});if(hist.length>3000)hist.shift();
+    for(const l of wallLines)candles.removePriceLine(l);
+    const mx=Math.max(...walls.map(w=>w.usd),1);
+    wallLines=walls.filter(w=>w.usd>=mx*0.25).map(w=>candles.createPriceLine({price:w.p,color:w.side==='ask'?'#f0be32':'#38c8e6',lineWidth:1,lineStyle:3,axisLabelVisible:true,title:kusd(w.usd)}));
+    const im=imbalance(bk,last),t=nowS();
+    if(!imbHist.length||t>imbHist.at(-1).t){imbHist.push({t,v:im});im.forEach((v,i)=>iser[i].update({time:t,value:v}))}
+    const cover=[1,2.5,5].map(pc=>wInfo.lo<=last*(1-pc/100)&&wInfo.hi>=last*(1+pc/100));
+    $('#chips').innerHTML=im.map((v,i)=>`<span class="chip"><i style="background:${ICOL[i]}"></i>${[1,2.5,5][i]}% <b class="${v>=0?'up':'dn'}">${v>=0?'+':''}${v.toFixed(2)}</b>${cover[i]?'':' <span title="стакан не достаёт до этой глубины" style="color:var(--mute)">≈</span>'}</span>`).join('');
+    renderLevels();setSt('#stB','ok',`Binance · стакан ${S.book==='both'?'спот+фьючерсы':S.book==='spot'?'спот':'фьючерсы'} · ${hhmm(now())}`);
+    drawOv();
+  }catch(e){setSt('#stB','bad','Binance: '+e.message)}
+}
+function renderLevels(){
+  const mx=Math.max(...walls.map(w=>w.usd),1);
+  const row=w=>{const d=(w.p-last)/last*100;return`<div class="lv"><span class="num">${fmtP(w.p)}</span><span class="bar"><i style="width:${(w.usd/mx*100).toFixed(1)}%;background:${w.side==='ask'?'var(--ask)':'var(--bid)'}"></i></span><span class="r num">${kusd(w.usd)}<br>${d>=0?'+':''}${d.toFixed(2)}%</span></div>`};
+  const a=walls.filter(w=>w.side==='ask').sort((x,y)=>x.p-y.p),b=walls.filter(w=>w.side==='bid').sort((x,y)=>y.p-x.p);
+  $('#asks').innerHTML=a.map(row).join('')||'<div class="empty">Крупных ask-стен не найдено</div>';
+  $('#bids').innerHTML=b.map(row).join('')||'<div class="empty">Крупных bid-стен не найдено</div>';
+  $('#lvSub').textContent=`Стакан сгруппирован шагом ${fmtP(wInfo.step)}; стена — уровень в ×${S.mult} крупнее соседних (медиана ступени ${usd(wInfo.med)}). Глубина: ${fmtP(wInfo.lo)} – ${fmtP(wInfo.hi)}.`;
+}
+
+/* ---------- Hyperliquid ---------- */
+async function hlMids(){try{const j=await hl({type:'allMids'});hlMid=+j[S.sym]||null}catch(e){}}
+const ratio=()=>S.toBn&&hlMid&&last?last/hlMid:1;
+async function loadLeaders(){
+  if(S.top<=0){leaders=[];return}
+  if(now()-leadersAt<30*60e3&&leaders.length>=S.top)return;
+  try{const j=await getJ('https://stats-data.hyperliquid.xyz/Mainnet/leaderboard');
+    const rows=j.leaderboardRows||[],vol=r=>{const w=(r.windowPerformances||[]).find(x=>x[0]==='month');return w?+w[1].vlm||0:0};
+    const byAcct=[...rows].sort((a,b)=>+b.accountValue-+a.accountValue),byVol=[...rows].sort((a,b)=>vol(b)-vol(a));
+    const set=new Set();for(let i=0;set.size<S.top&&i<rows.length;i++){set.add(String(byAcct[i].ethAddress).toLowerCase());if(set.size<S.top)set.add(String(byVol[i].ethAddress).toLowerCase())}
+    leaders=[...set];leadersAt=now()}
+  catch(e){leaders=[];$('#hlSub').textContent='Лидерборд Hyperliquid недоступен ('+e.message+'). Добавьте адреса вручную в «Кошельки и настройки».'}
+}
+function extremeSince(ms){const t=ms/1000+TZ-TF[S.tf];let hi=-Infinity,lo=Infinity;for(const b of bars)if(b.time>=t){hi=Math.max(hi,b.high);lo=Math.min(lo,b.low)}return{hi,lo}}
+async function scanHL(){
+  if(hlBusy){hlQueued=true;return}hlBusy=true;const g=hlGen,coin=S.sym;
+  try{
+    await loadLeaders();await hlMids();
+    const addrs=[...new Set([...watch,...leaders])];let i=0,fails=0;const seen=new Set(),done=new Set();
+    setSt('#stH','wait',`Hyperliquid · опрос ${addrs.length} кошельков…`);
+    const worker=async()=>{while(i<addrs.length&&g===hlGen){const a=addrs[i++];try{
+      const st=await hl({type:'clearinghouseState',user:a});done.add(a);const acct=+(st.marginSummary&&st.marginSummary.accountValue)||0;
+      for(const ap of st.assetPositions||[]){const p=ap.position;if(!p||p.coin!==coin)continue;const key=a+'|'+coin;seen.add(key);const prev=hlPos.get(key)||{};
+        hlPos.set(key,{...prev,addr:a,coin,szi:+p.szi,usd:Math.abs(+p.positionValue),lev:p.leverage&&p.leverage.value,levType:p.leverage&&p.leverage.type,liq:p.liquidationPx==null?null:+p.liquidationPx,entry:+p.entryPx,acct,status:'open',seenAt:now(),firstAt:prev.firstAt||now()})}
+    }catch(e){fails++;await new Promise(r=>setTimeout(r,800))}}};
+    await Promise.all(Array.from({length:5},worker));
+    if(g!==hlGen)return;
+    for(const[k,v]of hlPos){if(v.coin!==coin||v.status!=='open'||seen.has(k)||!done.has(v.addr))continue;
+      v.status='closed';v.endAt=now();
+      const x=extremeSince(v.seenAt),crossed=v.liq!=null&&(v.szi>0?x.lo<=v.liq*1.003:x.hi>=v.liq*0.997);
+      if(crossed)v.status='prob';
+      try{const f=await hl({type:'userFillsByTime',user:v.addr,startTime:v.seenAt-120e3});const lf=(f||[]).find(z=>z.coin===coin&&z.liquidation);if(lf){v.status='liq';v.endAt=lf.time;v.liqPx=+lf.px}}catch(e){}
+    }
+    const cut=now()-24*3600e3;for(const[k,v]of hlPos)if(v.status!=='open'&&(v.endAt<cut||v.status==='closed'&&v.endAt<now()-3600e3))hlPos.delete(k);
+    scanned=done;
+    const n=[...hlPos.values()].filter(v=>v.coin===coin&&v.status==='open').length;
+    setSt('#stH',fails>addrs.length/2?'bad':'ok',`Hyperliquid · ${done.size}/${addrs.length} кошельков, ${n} ${pl(n,'позиция','позиции','позиций')} по ${coin} · ${hhmm(now())}`);
+    if(leaders.length||watch.size)$('#hlSub').textContent=`Позиции ${coin} у ${leaders.length} кошельков лидерборда (крупнейшие счета + самые активные по объёму)${watch.size?` и ${watch.size} отслеживаемых`:''}. Цена ликвидации — по mark-цене Hyperliquid${hlMid?` (сейчас ${fmtP(hlMid)})`:''}. Обновление раз в 2 мин.`;
+    renderHL();drawOv();
+  }finally{hlBusy=false;if(hlQueued){hlQueued=false;setTimeout(scanHL,0)}}
+}
+function clusters(){
+  const r=ratio(),step=nice((last||1)*0.002),m=new Map();
+  for(const v of hlPos.values()){if(v.coin!==S.sym||v.liq==null||v.liq<=0)continue;if(S.onlyW&&!watch.has(v.addr))continue;
+    const side=v.szi>0?'long':'short',lp=v.liq*r,k=side+Math.round(lp/step);
+    const o=m.get(k)||{side,usd:0,pw:0,items:[]};o.usd+=v.usd;o.pw+=lp*v.usd;o.items.push(v);m.set(k,o)}
+  return[...m.values()].map(o=>({...o,p:o.pw/o.usd,done:o.items.every(v=>v.status!=='open')}));
+}
+function renderHL(){
+  const r=ratio();let cl=clusters().filter(c=>S.side==='all'||c.side===S.side);
+  cl.sort((a,b)=>Math.abs(a.p-last)-Math.abs(b.p-last));
+  const html=cl.slice(0,60).map(c=>{
+    const d=(c.p-last)/last*100,n=c.items.length,liqd=c.items.some(v=>v.status==='liq'),prob=c.items.some(v=>v.status==='prob');
+    const badge=liqd?'<span class="badge liq">ликвидирован</span>':prob?'<span class="badge prob">вероятно ликвидирован</span>':c.done?'<span class="badge">закрыта</span>':'';
+    const head=`<div class="t"><b>Ликвидация ${c.side==='long'?'лонгов':'шортов'}</b><span class="num">${usd(c.usd)} · ${n} ${pl(n,'позиция','позиции','позиций')}</span>${badge}</div>
+      <div>При ${c.side==='long'?'падении':'росте'} до <span class="num">${fmtP(c.p)}</span> ${S.toBn?'по цене Binance':'на Hyperliquid'}</div>
+      <div class="w">на ${Math.abs(d).toFixed(2)} % ${d>=0?'выше':'ниже'} текущей цены</div>`;
+    const pos=c.items.sort((a,b)=>b.usd-a.usd).map(v=>{const a=esc(v.addr),on=watch.has(v.addr);
+      const stt=v.status==='liq'?`<span class="badge liq">ликвидирован ${esc(tm(v.endAt))}</span>`:v.status==='prob'?`<span class="badge prob">цена дошла, позиция исчезла ${esc(tm(v.endAt))}</span>`:v.status==='closed'?'<span class="badge">закрыта</span>':'';
+      return`<div class="pos"><a href="https://hypurrscan.io/address/${a}" target="_blank" rel="noopener">${a.slice(0,6)}…${a.slice(-4)}</a><span>${usd(v.usd)}</span><span>${esc(v.lev||'?')}x ${v.levType==='isolated'?'изол.':'кросс'}</span><span>вход ${fmtP(v.entry)}</span><span>счёт ${usd(v.acct)}</span>${stt}<span class="f"><button data-w="${a}" class="${on?'on':''}">${on?'Следим':'Следить'}</button></span></div>`}).join('');
+    return`<div class="card ${c.side}">${head}${pos}</div>`}).join('');
+  $('#hlCards').innerHTML=html||'<div class="empty">Нет позиций с ценой ликвидации по этой монете среди опрошенных кошельков.</div>';
+}
+$('#hlCards').addEventListener('click',e=>{const b=e.target.closest('button[data-w]');if(!b)return;const a=b.dataset.w;watch.has(a)?watch.delete(a):watch.add(a);LS.set('watch',[...watch]);renderHL()});
+$('#addF').addEventListener('submit',e=>{e.preventDefault();const a=$('#addA').value.trim().toLowerCase();if(!/^0x[0-9a-f]{40}$/.test(a)){$('#addA').setCustomValidity('Нужен адрес 0x… из 40 hex-символов');$('#addA').reportValidity();return}
+  $('#addA').setCustomValidity('');watch.add(a);LS.set('watch',[...watch]);$('#addA').value='';scanHL()});
+$('#addA').addEventListener('input',()=>$('#addA').setCustomValidity(''));
+
+/* ---------- Aster ---------- */
+function asterWS(){
+  const ws=new WebSocket('wss://fstream.asterdex.com/ws/!forceOrder@arr');aws=ws;
+  ws.onopen=()=>setSt('#stA','ok','Aster · поток ликвидаций подключён');
+  ws.onmessage=e=>{let d;try{d=JSON.parse(e.data)}catch(x){return}
+    for(const m of[].concat(d.data||d)){const o=m&&m.o;if(!o)continue;const px=+(o.ap||o.p),q=+(o.z||o.q);
+      aster.unshift({s:String(o.s),side:o.S==='SELL'?'long':'short',px,q,usd:px*q,t:+(o.T||m.E||now())})}
+    if(aster.length>800)aster.length=800;LS.set('aster',aster);renderAster();setMarkers();
+    setSt('#stA','ok','Aster · последняя ликвидация '+hhmm(aster[0].t))};
+  ws.onerror=()=>setSt('#stA','bad','Aster: ошибка соединения');
+  ws.onclose=()=>{setSt('#stA','wait','Aster · переподключение…');setTimeout(asterWS,5000)};
+}
+function renderAster(){
+  const rows=aster.filter(e=>(S.allSym||e.s===S.sym+'USDT')&&e.usd>=S.minA).slice(0,200);
+  $('#feed').innerHTML=rows.length?rows.map(e=>`<div><span>${esc(hhmm(e.t).slice(0,5))}</span><span class="${e.side==='long'?'dn':'up'}">${e.side==='long'?'лонг':'шорт'}</span><span>${esc(e.s.replace('USDT',''))} @ ${fmtP(e.px)}</span><span class="r">${usd(e.usd)}</span></div>`).join(''):'<div class="empty" style="display:block;border:0">Пока нет ликвидаций по фильтру. Лента пополняется в реальном времени.</div>';
+}
+function setMarkers(){
+  if(!bars.length)return;const tf=TF[S.tf],m=new Map(),t0=bars[0].time,tl=bars.at(-1).time;
+  for(const e of aster){if(e.s!==S.sym+'USDT'||e.usd<S.minA)continue;const t=Math.floor((e.t/1000+TZ)/tf)*tf;if(t<t0||t>tl)continue;const k=t+e.side;const o=m.get(k)||{t,side:e.side,usd:0};o.usd+=e.usd;m.set(k,o)}
+  candles.setMarkers([...m.values()].sort((a,b)=>a.t-b.t).map(o=>({time:o.t,position:o.side==='long'?'belowBar':'aboveBar',color:o.side==='long'?'#ff5c7a':'#2fd39a',shape:'circle',size:Math.min(3,1+Math.log10(o.usd/Math.max(S.minA,1000))),text:'A '+kusd(o.usd)})));
+}
+
+/* ---------- overlay: wall heatmap + HL liquidation bars ---------- */
+const ov=$('#ov'),ctx=ov.getContext('2d');let raf=0;
+function drawOv(){cancelAnimationFrame(raf);raf=requestAnimationFrame(paint)}
+function paint(){
+  const r=ov.getBoundingClientRect(),dp=devicePixelRatio||1;
+  if(ov.width!==Math.round(r.width*dp)||ov.height!==Math.round(r.height*dp)){ov.width=Math.round(r.width*dp);ov.height=Math.round(r.height*dp)}
+  ctx.setTransform(dp,0,0,dp,0,0);ctx.clearRect(0,0,r.width,r.height);
+  if(!bars.length)return;
+  const ts=chart.timeScale(),W=ts.width(),H=r.height-ts.height(),tf=TF[S.tf],t0=bars[0].time;
+  const xOf=t=>ts.logicalToCoordinate((t-t0)/tf);
+  ctx.save();ctx.beginPath();ctx.rect(0,0,W,H);ctx.clip();
+  let mx=1;for(const s of hist)for(const w of s.walls)mx=Math.max(mx,w.usd);
+  for(let i=0;i<hist.length;i++){const s=hist[i],x1=xOf(s.t),x2=i+1<hist.length?xOf(hist[i+1].t):xOf(nowS())+6;if(x1==null||x2==null||x2<0||x1>W)continue;
+    for(const w of s.walls){const y=candles.priceToCoordinate(w.p);if(y==null)continue;const a=.18+.82*Math.sqrt(w.usd/mx);ctx.fillStyle=`rgba(${C[w.side]},${a.toFixed(3)})`;ctx.fillRect(x1,y-1.5,Math.max(1.5,x2-x1),3)}}
+  const cl=clusters();const cm=Math.max(...cl.map(c=>c.usd),1),maxW=Math.min(170,W*.28);
+  const top=[...cl].filter(c=>!c.done).sort((a,b)=>b.usd-a.usd).slice(0,3);
+  for(const c of cl){const y=candles.priceToCoordinate(c.p);if(y==null||y<0||y>H)continue;const w=Math.max(3,maxW*Math.sqrt(c.usd/cm));
+    ctx.fillStyle=`rgba(${C[c.side]},${c.done?.25:.75})`;ctx.fillRect(W-w,y-3,w,6);
+    if(top.includes(c)){ctx.strokeStyle=`rgba(${C[c.side]},.55)`;ctx.setLineDash([5,5]);ctx.beginPath();ctx.moveTo(0,y+.5);ctx.lineTo(W-w,y+.5);ctx.stroke();ctx.setLineDash([]);
+      ctx.font='11px JetBrains Mono, monospace';ctx.fillStyle=`rgb(${C[c.side]})`;const lbl=`HL ${c.side==='long'?'лонги':'шорты'} ${kusd(c.usd)}`;ctx.fillText(lbl,Math.max(4,W-w-ctx.measureText(lbl).width-8),y-6)}}
+  ctx.restore();
+}
+chart.timeScale().subscribeVisibleLogicalRangeChange(drawOv);
+const ro=new ResizeObserver(drawOv);ro.observe(ov);
+setInterval(drawOv,600);
+
+/* ---------- controls ---------- */
+$('#sym').innerHTML=SYMS.map(s=>`<option value="${s}">${s}USDT</option>`).join('');$('#sym').value=S.sym;
+$('#tf').innerHTML=Object.keys(TF).map(t=>`<button data-v="${t}" class="${t===S.tf?'on':''}">${t.replace('m','м').replace('h','ч').replace('d','д')}</button>`).join('');
+$('#book').value=S.book;$('#toBn').checked=S.toBn;$('#bucket').value=S.bucket;$('#mult').value=S.mult;$('#top').value=S.top;$('#minA').value=S.minA;$('#allSym').checked=S.allSym;$('#onlyW').checked=S.onlyW;
+[...$('#hlSide').children].forEach(b=>b.classList.toggle('on',b.dataset.v===S.side));
+$('#sym').onchange=e=>{S.sym=e.target.value;save();restart()};
+$('#tf').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.tf=b.dataset.v;save();[...$('#tf').children].forEach(x=>x.classList.toggle('on',x===b));gen++;loadBars(gen).catch(err=>setSt('#stB','bad','Binance: '+err.message))};
+$('#book').onchange=e=>{S.book=e.target.value;save();hist=[];bookTick(gen)};
+$('#toBn').onchange=e=>{S.toBn=e.target.checked;save();renderHL();drawOv()};
+$('#bucket').onchange=e=>{S.bucket=Math.max(.01,+e.target.value||.05);save();hist=[];bookTick(gen)};
+$('#mult').onchange=e=>{S.mult=Math.max(1,+e.target.value||4);save();hist=[];bookTick(gen)};
+$('#top').onchange=e=>{S.top=Math.max(0,Math.min(600,+e.target.value||0));save();leadersAt=0;scanHL()};
+$('#minA').onchange=e=>{S.minA=Math.max(0,+e.target.value||0);save();renderAster();setMarkers()};
+$('#allSym').onchange=e=>{S.allSym=e.target.checked;save();renderAster()};
+$('#onlyW').onchange=e=>{S.onlyW=e.target.checked;save();renderHL();drawOv()};
+$('#hlSide').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.side=b.dataset.v;save();[...$('#hlSide').children].forEach(x=>x.classList.toggle('on',x===b));renderHL()};
+document.querySelector('.tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id==='p-'+b.dataset.t))};
+
+async function restart(){
+  gen++;hlGen++;const g=gen;hist=[];imbHist=[];walls=[];iser.forEach(s=>s.setData([]));
+  for(const l of wallLines)candles.removePriceLine(l);wallLines=[];$('#hlCards').innerHTML='';
+  try{await loadBars(g)}catch(e){setSt('#stB','bad','Binance недоступен: '+e.message);return}
+  ticker();bookTick(g);scanHL();renderAster();
+}
+setInterval(()=>bookTick(gen),5000);
+setInterval(ticker,30000);
+setInterval(scanHL,120000);
+setInterval(()=>{hlMids().then(()=>{if(S.toBn){renderHL();drawOv()}})},15000);
+restart();asterWS();
+}
+</script>
+</body>
+</html>
