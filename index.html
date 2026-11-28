@@ -47,7 +47,9 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:0;min-height:cal
 .chips{display:flex;flex-wrap:wrap;gap:8px;padding:8px 12px}
 .chip{display:inline-flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:4px 12px;font:13.5px "JetBrains Mono",monospace;white-space:nowrap}
 .chip i{width:9px;height:9px;border-radius:50%}
-.imbfig{position:relative;height:150px}#imbc{position:absolute;inset:0}
+.chip small{color:var(--mute);font-size:11px}
+.chips .when{color:var(--mute);font-size:12.5px;align-self:center}
+.imbfig{position:relative;height:200px}#imbc{position:absolute;inset:0}
 .imbnote{padding:0 12px 8px;font-size:12.5px;color:var(--mute)}
 aside{display:flex;flex-direction:column;background:var(--panel);max-height:calc(100vh - 70px);position:sticky;top:0}
 .tabs{display:flex;border-bottom:1px solid var(--line)}
@@ -116,7 +118,7 @@ summary{cursor:pointer;min-height:36px;display:flex;align-items:center;font-weig
     <div class="imb">
       <div class="chips" id="chips"></div>
       <div class="imbfig"><div id="imbc"></div></div>
-      <div class="imbnote">Дисбаланс стакана в пределах ±1 / 2.5 / 5 % от цены: (bid − ask) / (bid + ask). Плюс — покупателей больше. Копится, пока открыта страница.</div>
+      <div class="imbnote">Перекос стакана в пределах ±1 / 2.5 / 5 % от цены: (bid − ask) / (bid + ask) × 100. Плюс — заявок на покупку больше. Точка на каждую свечу — среднее за свечу. Считается по стакану Binance; где он не достаёт до нужной глубины (метка HL), — по агрегированному стакану Hyperliquid. История хранится в этом браузере и копится, пока страница открыта.</div>
     </div>
     <div class="st" id="st"><span id="stB" class="wait">Binance</span><span id="stH" class="wait">Hyperliquid</span><span id="stA" class="wait">Aster</span></div>
   </section>
@@ -201,7 +203,7 @@ async function hl(body){const r=await fetch(HL,{method:'POST',headers:{'Content-
 /* ---------- charts ---------- */
 const LW=LightweightCharts;
 const base={autoSize:true,layout:{background:{color:'transparent'},textColor:'#8b94a3',fontFamily:'JetBrains Mono, monospace',fontSize:11},grid:{vertLines:{color:'rgba(255,255,255,.035)'},horzLines:{color:'rgba(255,255,255,.035)'}},rightPriceScale:{borderColor:'#252c36'},timeScale:{borderColor:'#252c36',timeVisible:true},localization:{locale:'ru-RU'}};
-const chart=LW.createChart($('#main'),{...base,crosshair:{mode:0},timeScale:{...base.timeScale,rightOffset:14}});
+const chart=LW.createChart($('#main'),{...base,crosshair:{mode:0},rightPriceScale:{...base.rightPriceScale,minimumWidth:84},timeScale:{...base.timeScale,rightOffset:14,visible:false}});
 const candles=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',borderVisible:false,priceLineColor:'#ef5350'});
 /* шкала цены охватывает стены стакана и ближайшие ликвидации (±4 % от цены) */
 candles.applyOptions({autoscaleInfoProvider:orig=>{const r=orig();if(!r||!last)return r;let lo=r.priceRange.minValue,hi=r.priceRange.maxValue;
@@ -209,13 +211,18 @@ candles.applyOptions({autoscaleInfoProvider:orig=>{const r=orig();if(!r||!last)r
   for(const w of walls)if(near(w.p)){lo=Math.min(lo,w.p);hi=Math.max(hi,w.p)}
   for(const c of clusters())if(!c.done&&near(c.p)){lo=Math.min(lo,c.p);hi=Math.max(hi,c.p)}
   return{priceRange:{minValue:lo,maxValue:hi},margins:r.margins}}});
-const ichart=LW.createChart($('#imbc'),{...base,timeScale:{...base.timeScale,secondsVisible:false}});
+const ichart=LW.createChart($('#imbc'),{...base,crosshair:{mode:0},rightPriceScale:{...base.rightPriceScale,minimumWidth:84,scaleMargins:{top:.08,bottom:.08}},timeScale:{...base.timeScale,rightOffset:14}});
 const ICOL=['#9aa3b0','#ff5c7a','#2fd39a'];
 const iser=ICOL.map(c=>ichart.addLineSeries({color:c,lineWidth:1.5,priceLineVisible:false,lastValueVisible:true,priceFormat:{type:'custom',formatter:v=>v.toFixed(1)}}));
 iser[0].createPriceLine({price:0,color:'#3a4452',lineWidth:1,lineStyle:2,axisLabelVisible:false});
+/* нижний график идёт по той же шкале времени, что и свечи */
+let syncing=false;
+const link=(a,b)=>a.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(syncing||!r)return;syncing=true;try{b.timeScale().setVisibleLogicalRange(r)}finally{syncing=false}});
+link(chart,ichart);link(ichart,chart);
+const syncNow=()=>{const r=chart.timeScale().getVisibleLogicalRange();if(r){syncing=true;try{ichart.timeScale().setVisibleLogicalRange(r)}finally{syncing=false}}};
 
 let bars=[],last=0,src='futures',kws=null,gen=0;
-let book=null,walls=[],wallLines=[],hist=[],imbHist=[];
+let book=null,walls=[],wallLines=[],hist=[],imbStore=[],imbByBar=new Map(),imbNow=null,imbTick=0;
 let hlMid=null,leaders=[],leadersAt=0,hlPos=new Map(),scanned=new Set(),hlBusy=false,hlQueued=false,hlGen=0;
 let aster=LS.get('aster',[]),aws=null;
 
@@ -224,11 +231,11 @@ const mapK=k=>({time:k[0]/1000+TZ,open:+k[1],high:+k[2],low:+k[3],close:+k[4]});
 async function loadBars(g){
   const s=S.sym+'USDT';
   const j=await bnSpot('klines',{symbol:s,interval:S.tf,limit:600});if(g!==gen)return;bars=j.map(mapK);
-  candles.setData(bars);last=bars.at(-1).close;showPrice();setMarkers();
+  candles.setData(bars);last=bars.at(-1).close;showPrice();setMarkers();renderImb();
   if(kws){const o=kws;kws=null;o.close()}
   const ws=new WebSocket(`wss://stream.binance.com:9443/ws/${s.toLowerCase()}@kline_${S.tf}`);kws=ws;
   ws.onmessage=e=>{if(ws!==kws)return;const m=JSON.parse(e.data),k=m.k;if(!k)return;if(m.E)skew=m.E-Date.now();const b={time:k.t/1000+TZ,open:+k.o,high:+k.h,low:+k.l,close:+k.c};
-    if(bars.length&&bars.at(-1).time===b.time)bars[bars.length-1]=b;else if(!bars.length||b.time>bars.at(-1).time)bars.push(b);
+    if(bars.length&&bars.at(-1).time===b.time)bars[bars.length-1]=b;else if(!bars.length||b.time>bars.at(-1).time){bars.push(b);setTimeout(renderImb,0)}
     candles.update(b);last=b.close;showPrice();};
   ws.onclose=()=>{if(ws===kws)setTimeout(()=>{if(ws===kws)loadBars(gen)},4000)};
 }
@@ -260,7 +267,7 @@ function computeWalls(bk,price){
       .filter(o=>o.score>=S.mult&&o.usd>=med*1.5).sort((a,b)=>b.usd-a.usd).slice(0,8)};
   return{step,med,walls:[...pick('ask'),...pick('bid')],lo:Math.min(...bk.bids.map(x=>x[0])),hi:Math.max(...bk.asks.map(x=>x[0]))};
 }
-function imbalance(bk,price){return[1,2.5,5].map(pc=>{const lo=price*(1-pc/100),hi=price*(1+pc/100);let b=0,a=0;for(const[p,q]of bk.bids)if(p>=lo)b+=p*q;for(const[p,q]of bk.asks)if(p<=hi)a+=p*q;return b+a?(b-a)/(b+a)*100:0})}
+function imbalance(bk,price,pcs=[1,2.5,5]){return pcs.map(pc=>{const lo=price*(1-pc/100),hi=price*(1+pc/100);let b=0,a=0;for(const[p,q]of bk.bids)if(p>=lo)b+=p*q;for(const[p,q]of bk.asks)if(p<=hi)a+=p*q;return b+a?(b-a)/(b+a)*100:0})}
 let wInfo=null;
 async function bookTick(g){
   try{
@@ -270,14 +277,39 @@ async function bookTick(g){
     for(const l of wallLines)candles.removePriceLine(l);
     const mx=Math.max(...walls.map(w=>w.usd),1);
     wallLines=walls.filter(w=>w.usd>=mx*0.25).map(w=>candles.createPriceLine({price:w.p,color:w.side==='ask'?'#f0be32':'#38c8e6',lineWidth:1,lineStyle:3,axisLabelVisible:true,title:kusd(w.usd)}));
-    const im=imbalance(bk,last),t=nowS();
-    if(!imbHist.length||t>imbHist.at(-1).t){imbHist.push({t,v:im});im.forEach((v,i)=>iser[i].update({time:t,value:v}))}
-    const cover=[1,2.5,5].map(pc=>wInfo.lo<=last*(1-pc/100)&&wInfo.hi>=last*(1+pc/100));
-    $('#chips').innerHTML=im.map((v,i)=>`<span class="chip"><i style="background:${ICOL[i]}"></i>${[1,2.5,5][i]}% <b class="${v>=0?'up':'dn'}">${v>=0?'+':''}${v.toFixed(2)}</b>${cover[i]?'':' <span title="стакан не достаёт до этой глубины" style="color:var(--mute)">≈</span>'}</span>`).join('');
+    await imbTickFn(bk,g);
     renderLevels();setSt('#stB','ok',`Binance · стакан ${S.book==='both'?'спот+фьючерсы':S.book==='spot'?'спот':'фьючерсы'} · ${hhmm(now())}`);
     drawOv();
   }catch(e){setSt('#stB','bad','Binance: '+e.message)}
 }
+/* ---------- перекос стакана ±1/2.5/5 % ---------- */
+const PCS=[1,2.5,5];
+async function hlBook(n){const j=await hl({type:'l2Book',coin:S.sym,nSigFigs:n});const[b,a]=j.levels;const bids=b.map(x=>[+x.px,+x.sz]),asks=a.map(x=>[+x.px,+x.sz]);return{bids,asks,lo:Math.min(...bids.map(x=>x[0])),hi:Math.max(...asks.map(x=>x[0]))}}
+async function imbTickFn(bk,g){
+  const cov=(b,pc)=>b&&b.lo<=last*(1-pc/100)&&b.hi>=last*(1+pc/100);
+  const bn={...bk,lo:wInfo.lo,hi:wInfo.hi};let h3=null,h2=null;
+  if(PCS.some(pc=>!cov(bn,pc))){try{h3=await hlBook(3);if(PCS.some(pc=>!cov(bn,pc)&&!cov(h3,pc)))h2=await hlBook(2)}catch(e){}}
+  if(g!==gen)return;
+  const res=PCS.map(pc=>{const src=cov(bn,pc)?bn:cov(h3,pc)?h3:cov(h2,pc)?h2:(h2||h3||bn);return{v:imbalance(src,last,[pc])[0],src:src===bn?'':'HL'}});
+  imbNow=res;const t=Math.floor(now()/1000);
+  imbStore.push([t,...res.map(r=>Math.round(r.v*100)/100)]);if(imbStore.length>15000)imbStore.splice(0,imbStore.length-15000);
+  if(++imbTick%6===0)LS.set('imb_'+S.sym,imbStore);
+  renderImb();
+}
+function renderImb(){
+  if(!bars.length)return;const tf=TF[S.tf];imbByBar=new Map();
+  for(const r of imbStore){const k=Math.floor(r[0]/tf)*tf+TZ;let o=imbByBar.get(k);if(!o){o=[0,0,0,0];imbByBar.set(k,o)}o[0]++;o[1]+=r[1];o[2]+=r[2];o[3]+=r[3]}
+  PCS.forEach((_,i)=>iser[i].setData(bars.map(b=>{const o=imbByBar.get(b.time);return o?{time:b.time,value:o[i+1]/o[0]}:{time:b.time}})));
+  syncNow();renderChips();
+}
+function renderChips(time){
+  let vals,when='';
+  if(time!=null){const o=imbByBar.get(time);if(!o){$('#chips').innerHTML='<span class="when">Нет данных о стакане за эту свечу</span>';return}vals=[1,2,3].map(i=>({v:o[i]/o[0],src:''}));when='<span class="when">среднее за свечу</span>'}
+  else{if(!imbNow)return;vals=imbNow;when='<span class="when">сейчас</span>'}
+  $('#chips').innerHTML=vals.map((r,i)=>`<span class="chip"><i style="background:${ICOL[i]}"></i>${PCS[i]}% <b class="${r.v>=0?'up':'dn'}">${r.v>=0?'+':''}${r.v.toFixed(2)}</b>${r.src?` <small title="Binance не достаёт до этой глубины — по стакану Hyperliquid">HL</small>`:''}</span>`).join('')+when;
+}
+const onHover=p=>renderChips(p&&p.time!=null&&p.point&&p.point.x>=0?p.time:null);
+chart.subscribeCrosshairMove(onHover);ichart.subscribeCrosshairMove(onHover);
 function renderLevels(){
   const mx=Math.max(...walls.map(w=>w.usd),1);
   const row=w=>{const d=(w.p-last)/last*100;return`<div class="lv"><span class="num">${fmtP(w.p)}</span><span class="bar"><i style="width:${(w.usd/mx*100).toFixed(1)}%;background:${w.side==='ask'?'var(--ask)':'var(--bid)'}"></i></span><span class="r num">${kusd(w.usd)}<br>${d>=0?'+':''}${d.toFixed(2)}%</span></div>`};
@@ -422,7 +454,7 @@ $('#hlSide').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.side=
 document.querySelector('.tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id==='p-'+b.dataset.t))};
 
 async function restart(){
-  gen++;hlGen++;const g=gen;hist=[];imbHist=[];walls=[];iser.forEach(s=>s.setData([]));
+  gen++;hlGen++;const g=gen;hist=[];imbStore=LS.get('imb_'+S.sym,[]);imbNow=null;walls=[];iser.forEach(s=>s.setData([]));
   for(const l of wallLines)candles.removePriceLine(l);wallLines=[];$('#hlCards').innerHTML='';
   try{await loadBars(g)}catch(e){setSt('#stB','bad','Binance недоступен: '+e.message);return}
   ticker();bookTick(g);scanHL();renderAster();
