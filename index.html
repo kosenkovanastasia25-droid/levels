@@ -471,8 +471,8 @@ function paint(){
   /* канал линейной регрессии по последним N свечам, продлён вправо */
   if(S.showReg&&bars.length>20){
     const N=Math.min(S.regN,bars.length),i0=bars.length-N;let sx=0,sy=0,sxx=0,sxy=0;
-    for(let i=i0;i<bars.length;i++){const x=i-i0,y=bars[i].c;sx+=x;sy+=y;sxx+=x*x;sxy+=x*y}
-    const k=(N*sxy-sx*sy)/(N*sxx-sx*sx),b0=(sy-k*sx)/N;let se=0;for(let i=i0;i<bars.length;i++){const d=bars[i].c-(b0+k*(i-i0));se+=d*d}
+    for(let i=i0;i<bars.length;i++){const x=i-i0,y=bars[i].close;sx+=x;sy+=y;sxx+=x*x;sxy+=x*y}
+    const k=(N*sxy-sx*sy)/(N*sxx-sx*sx),b0=(sy-k*sx)/N;let se=0;for(let i=i0;i<bars.length;i++){const d=bars[i].close-(b0+k*(i-i0));se+=d*d}
     const sd=Math.sqrt(se/N)*S.regK,ext=Math.round(N*.3),xa=ts.logicalToCoordinate(i0),xb=ts.logicalToCoordinate(bars.length-1+ext);
     const pv=i=>b0+k*(i-i0),Y=v=>candles.priceToCoordinate(v);
     if(xa!=null&&xb!=null){const ia=i0,ib=bars.length-1+ext,u1=Y(pv(ia)+sd),u2=Y(pv(ib)+sd),l1=Y(pv(ia)-sd),l2=Y(pv(ib)-sd),m1=Y(pv(ia)),m2=Y(pv(ib));
@@ -494,7 +494,7 @@ function paint(){
     sS.style.top=Math.max(4,yl-sS.offsetHeight-12)+'px';sL.style.top=Math.min(H-sL.offsetHeight-4,yl+12)+'px';
   }else{sS.style.display=sL.style.display='none'}
   /* своя метка текущей цены с отсчётом до закрытия свечи */
-  if(yl!=null&&yl>=0&&yl<=H){const lb=bars.at(-1),up=lb.c>=lb.o,left=Math.max(0,Math.floor((lb.time-TZ+tf)-now()/1000));
+  if(yl!=null&&yl>=0&&yl<=H){const lb=bars.at(-1),up=lb.close>=lb.open,left=Math.max(0,Math.floor((lb.time-TZ+tf)-now()/1000));
     const hh=Math.floor(left/3600),mm=Math.floor(left%3600/60),ss=left%60,cd=(hh?hh+':'+String(mm).padStart(2,'0'):String(mm).padStart(2,'0'))+':'+String(ss).padStart(2,'0');
     const aw=r.width-W;ctx.fillStyle=up?'#26a69a':'#ef5350';ctx.fillRect(W+1,yl-16,aw-1,32);
     ctx.fillStyle='#fff';ctx.font='500 11.5px JetBrains Mono, monospace';ctx.fillText(fmtP(last),W+6,yl-3);ctx.fillStyle='rgba(255,255,255,.8)';ctx.fillText(cd,W+6,yl+12)}
@@ -504,7 +504,7 @@ chart.subscribeCrosshairMove(p=>{
   const card=$('#liqCard');if(!p||!p.point||p.point.x<0){card.style.display='none';return}
   let best=null,bd=8;for(const c of clusters()){const y=candles.priceToCoordinate(c.p);if(y==null)continue;const d=Math.abs(y-p.point.y);if(d<bd){bd=d;best=c}}
   if(!best){card.style.display='none';return}
-  const sd=p.seriesData&&p.seriesData.get(candles),bar=sd&&sd.close!=null?{c:sd.close,time:sd.time}:bars.at(-1),tf=TF[S.tf],d=(best.p-bar.c)/bar.c*100,n=best.items.length;
+  const sd=p.seriesData&&p.seriesData.get(candles),bar=sd&&sd.close!=null?{c:sd.close,time:sd.time}:{c:bars.at(-1).close,time:bars.at(-1).time},tf=TF[S.tf],d=(best.p-bar.c)/bar.c*100,n=best.items.length;
   const liqd=best.items.some(v=>v.status==='liq'),fmtT=t=>new Date((t-TZ)*1000).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
   card.className='liqcard '+best.side;
   card.innerHTML=`<div class="t"><b>Ликвидация ${best.side==='long'?'лонгов':'шортов'}</b><span>${usd(best.usd)} · ${n} ${pl(n,'позиция','позиции','позиций')}</span>${liqd?'<span class="badge liq">ликвидирован</span>':''}</div>
