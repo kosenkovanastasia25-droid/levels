@@ -1,0 +1,35 @@
+name: Стратегия 4ч
+
+on:
+  workflow_dispatch:
+    inputs:
+      years:
+        description: 'Сколько лет истории'
+        default: '3'
+  schedule:
+    - cron: '41 1 * * *'
+
+permissions:
+  contents: write
+
+jobs:
+  backtest4h:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Кэш архивов Binance
+        uses: actions/cache@v4
+        with:
+          path: /tmp/bt4
+          key: bt4-${{ github.run_id }}
+          restore-keys: bt4-
+      - name: Бэктест 4ч и сигналы
+        run: node backtest4h.mjs
+        env:
+          YEARS: ${{ github.event.inputs.years || '3' }}
+          OUT_DIR: out4
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
