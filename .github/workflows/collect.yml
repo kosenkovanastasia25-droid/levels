@@ -1,0 +1,33 @@
+name: Сбор истории стакана
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# один запуск работает ~10 минут; следующий ждёт в очереди, поэтому сбор идёт без пауз
+concurrency:
+  group: collect-orderbook
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Предыдущие данные
+        run: git clone -q --depth 1 -b data "https://github.com/${GITHUB_REPOSITORY}.git" prev || mkdir -p prev/data
+      - name: Сбор
+        run: node collect.mjs
+        env:
+          DURATION_SEC: '600'
+          PREV_DIR: prev/data
+          OUT_DIR: out/data
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
