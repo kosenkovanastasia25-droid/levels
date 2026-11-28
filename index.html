@@ -118,9 +118,9 @@ summary{cursor:pointer;min-height:36px;display:flex;align-items:center;font-weig
     <div class="imb">
       <div class="chips" id="chips"></div>
       <div class="imbfig"><div id="imbc"></div></div>
-      <div class="imbnote">Перекос стакана в пределах ±1 / 2.5 / 5 % от цены: (bid − ask) / (bid + ask) × 100. Плюс — заявок на покупку больше. Точка на каждую свечу — среднее за свечу. Считается по стакану Binance; где он не достаёт до нужной глубины (метка HL), — по агрегированному стакану Hyperliquid. История хранится в этом браузере и копится, пока страница открыта.</div>
+      <div class="imbnote">Перекос стакана в пределах ±1 / 2.5 / 5 % от цены: (bid − ask) / (bid + ask) × 100. Плюс — заявок на покупку больше. Точка на каждую свечу — среднее за свечу. Считается по стакану Binance; где он не достаёт до нужной глубины (метка HL), — по агрегированному стакану Hyperliquid. История собирается сервером (GitHub Actions) раз в минуту круглосуточно и хранится 7 дней; свежие точки дорисовываются из браузера.</div>
     </div>
-    <div class="st" id="st"><span id="stB" class="wait">Binance</span><span id="stH" class="wait">Hyperliquid</span><span id="stA" class="wait">Aster</span></div>
+    <div class="st" id="st"><span id="stB" class="wait">Binance</span><span id="stH" class="wait">Hyperliquid</span><span id="stA" class="wait">Aster</span><span id="stS" class="wait">История с сервера</span></div>
   </section>
   <aside>
     <div class="tabs" role="tablist">
@@ -298,7 +298,8 @@ async function imbTickFn(bk,g){
 }
 function renderImb(){
   if(!bars.length)return;const tf=TF[S.tf];imbByBar=new Map();
-  for(const r of imbStore){const k=Math.floor(r[0]/tf)*tf+TZ;let o=imbByBar.get(k);if(!o){o=[0,0,0,0];imbByBar.set(k,o)}o[0]++;o[1]+=r[1];o[2]+=r[2];o[3]+=r[3]}
+  const sr=srv&&srv.imb||[],lastS=sr.length?sr.at(-1)[0]+60:0;
+  for(const r of sr.concat(imbStore.filter(x=>x[0]>=lastS))){const k=Math.floor(r[0]/tf)*tf+TZ;let o=imbByBar.get(k);if(!o){o=[0,0,0,0];imbByBar.set(k,o)}o[0]++;o[1]+=r[1];o[2]+=r[2];o[3]+=r[3]}
   PCS.forEach((_,i)=>iser[i].setData(bars.map(b=>{const o=imbByBar.get(b.time);return o?{time:b.time,value:o[i+1]/o[0]}:{time:b.time}})));
   syncNow();renderChips();
 }
@@ -420,8 +421,9 @@ function paint(){
   const ts=chart.timeScale(),W=ts.width(),H=r.height-ts.height(),tf=TF[S.tf],t0=bars[0].time;
   const xOf=t=>ts.logicalToCoordinate((t-t0)/tf);
   ctx.save();ctx.beginPath();ctx.rect(0,0,W,H);ctx.clip();
-  let mx=1;for(const s of hist)for(const w of s.walls)mx=Math.max(mx,w.usd);
-  for(let i=0;i<hist.length;i++){const s=hist[i],x1=xOf(s.t),x2=i+1<hist.length?xOf(hist[i+1].t):xOf(nowS())+6;if(x1==null||x2==null||x2<0||x1>W)continue;
+  const h0=hist.length?hist[0].t:Infinity,all=srvWalls.filter(x=>x.t<h0).concat(hist);
+  let mx=1;for(const s of all)for(const w of s.walls)mx=Math.max(mx,w.usd);
+  for(let i=0;i<all.length;i++){const s=all[i],x1=xOf(s.t),x2=xOf(Math.min(i+1<all.length?all[i+1].t:nowS()+6,s.t+(s.srv?330:20)));if(x1==null||x2==null||x2<0||x1>W)continue;
     for(const w of s.walls){const y=candles.priceToCoordinate(w.p);if(y==null)continue;const a=.18+.82*Math.sqrt(w.usd/mx);ctx.fillStyle=`rgba(${C[w.side]},${a.toFixed(3)})`;ctx.fillRect(x1,y-1.5,Math.max(1.5,x2-x1),3)}}
   const cl=clusters();const cm=Math.max(...cl.map(c=>c.usd),1),maxW=Math.min(170,W*.28);
   const top=[...cl].filter(c=>!c.done).sort((a,b)=>b.usd-a.usd).slice(0,3);
@@ -453,11 +455,25 @@ $('#onlyW').onchange=e=>{S.onlyW=e.target.checked;save();renderHL();drawOv()};
 $('#hlSide').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.side=b.dataset.v;save();[...$('#hlSide').children].forEach(x=>x.classList.toggle('on',x===b));renderHL()};
 document.querySelector('.tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id==='p-'+b.dataset.t))};
 
+/* ---------- история с сервера (GitHub Actions пишет ветку data) ---------- */
+const DATA_URL='https://raw.githubusercontent.com/kosenkovanastasia25-droid/levels/data/data/';
+let srv=null,srvWalls=[];
+async function loadServer(g){
+  const sym=S.sym;
+  try{const r=await fetch(DATA_URL+sym+'.json?'+Math.floor(Date.now()/60000));if(!r.ok)throw new Error('HTTP '+r.status);const d=await r.json();
+    if(g!==gen||sym!==S.sym)return;srv=d;
+    srvWalls=(d.walls||[]).map(([t,ws])=>({t:t+TZ,srv:1,walls:ws.map(([p,side,usd])=>({p,side:side?'ask':'bid',usd}))}));
+    const n=(d.imb||[]).length,from=n?d.imb[0][0]*1000:0;
+    setSt('#stS','ok',n?`История с сервера · с ${tm(from)}, обновлено ${hhmm(d.updated*1000)}`:'История с сервера · пока пусто');
+    renderImb();drawOv();
+  }catch(e){if(g===gen){srv=null;srvWalls=[];setSt('#stS','wait','История с сервера · ещё нет данных')}}
+}
+setInterval(()=>loadServer(gen),180000);
 async function restart(){
-  gen++;hlGen++;const g=gen;hist=[];imbStore=LS.get('imb_'+S.sym,[]);imbNow=null;walls=[];iser.forEach(s=>s.setData([]));
+  gen++;hlGen++;const g=gen;hist=[];srv=null;srvWalls=[];imbStore=LS.get('imb_'+S.sym,[]);imbNow=null;walls=[];iser.forEach(s=>s.setData([]));
   for(const l of wallLines)candles.removePriceLine(l);wallLines=[];$('#hlCards').innerHTML='';
   try{await loadBars(g)}catch(e){setSt('#stB','bad','Binance недоступен: '+e.message);return}
-  ticker();bookTick(g);scanHL();renderAster();
+  ticker();bookTick(g);scanHL();renderAster();loadServer(g);
 }
 setInterval(()=>bookTick(gen),5000);
 setInterval(ticker,30000);
