@@ -85,6 +85,16 @@ details{border:1px solid var(--line);border-radius:12px;padding:6px 12px;margin-
 summary{cursor:pointer;min-height:36px;display:flex;align-items:center;font-weight:500}
 .set{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 10px;align-items:center;font-size:13.5px;padding:6px 0}
 .empty{color:var(--mute);font-size:13.5px;padding:12px 0}
+.sbadge{display:inline-block;font-size:12px;border-radius:6px;padding:1px 8px;margin-left:6px;vertical-align:middle}
+.sbadge.ok{background:#183d33;color:var(--short)}.sbadge.no{background:#3d2a12;color:var(--ask)}
+.rules{margin:6px 0 10px;padding-left:20px;font-size:13.5px}.rules li{margin:4px 0}
+.sgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0}
+.sgrid div{background:#11161c;border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+.sgrid small{display:block;color:var(--mute);font-size:11.5px}.sgrid b{font:500 15px "JetBrains Mono",monospace}
+.live{border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0;font-size:13.5px;background:#11161c}
+.live.on{border-color:#2b6b58}
+.trades div{display:grid;grid-template-columns:92px 52px minmax(0,1fr) 62px;gap:6px;padding:5px 0;border-bottom:1px solid var(--line);font:12.5px "JetBrains Mono",monospace}
+.trades .r{text-align:right}
 @media(max-width:980px){main{grid-template-columns:minmax(0,1fr)}.left{border-right:0}aside{position:static;max-height:none;border-top:1px solid var(--line)}.fig{min-height:58vh}.tools{margin-left:0}}
 @media(max-width:520px){.px{font-size:21px}.lv{grid-template-columns:84px minmax(0,1fr) 56px}.feed div{grid-template-columns:52px 64px minmax(0,1fr) 72px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -127,6 +137,7 @@ summary{cursor:pointer;min-height:36px;display:flex;align-items:center;font-weig
       <button class="on" data-t="lv">Уровни</button>
       <button data-t="hl">Ликвидации HL</button>
       <button data-t="as">Aster</button>
+      <button data-t="st">Стратегия 4ч</button>
     </div>
     <div class="pane on" id="p-lv">
       <div class="sub" id="lvSub">Загрузка стакана…</div>
@@ -152,6 +163,10 @@ summary{cursor:pointer;min-height:36px;display:flex;align-items:center;font-weig
         <div class="sub">Отслеживаемые кошельки опрашиваются всегда, даже вне лидерборда.</div>
       </details>
     </div>
+    <div class="pane" id="p-st">
+      <div class="row"><label class="chk"><input type="checkbox" id="showStrat"> сделки стратегии на графике</label></div>
+      <div id="stratBox"><div class="empty">Загрузка результатов стратегии…</div></div>
+    </div>
     <div class="pane" id="p-as">
       <div class="sub">Поток принудительных ордеров Aster (forceOrder). История копится с момента открытия и хранится в этом браузере.</div>
       <div class="row">
@@ -167,7 +182,7 @@ summary{cursor:pointer;min-height:36px;display:flex;align-items:center;font-weig
 const $=s=>document.querySelector(s);
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k,d){try{const v=localStorage.getItem('lvl_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('lvl_'+k,JSON.stringify(v))}catch(e){}}};
-const S=Object.assign({sym:'BTC',tf:'15m',book:'spot',bucket:0.05,mult:3,top:300,toBn:false,minA:5000,allSym:false,side:'all',onlyW:false},LS.get('cfg',{}));
+const S=Object.assign({sym:'BTC',tf:'15m',book:'spot',bucket:0.05,mult:3,top:300,toBn:false,minA:5000,allSym:false,side:'all',onlyW:false,showStrat:true},LS.get('cfg',{}));
 const save=()=>LS.set('cfg',S);
 let watch=new Set(LS.get('watch',[]));
 const SYMS=['BTC','ETH','SOL','XRP','DOGE','BNB','HYPE','SUI','LINK','AVAX'];
@@ -406,8 +421,15 @@ function renderAster(){
 }
 function setMarkers(){
   if(!bars.length)return;const tf=TF[S.tf],m=new Map(),t0=bars[0].time,tl=bars.at(-1).time;
-  for(const e of aster){if(e.s!==S.sym+'USDT'||e.usd<S.minA)continue;const t=Math.floor((e.t/1000+TZ)/tf)*tf;if(t<t0||t>tl)continue;const k=t+e.side;const o=m.get(k)||{t,side:e.side,usd:0};o.usd+=e.usd;m.set(k,o)}
-  candles.setMarkers([...m.values()].sort((a,b)=>a.t-b.t).map(o=>({time:o.t,position:o.side==='long'?'belowBar':'aboveBar',color:o.side==='long'?'#ff5c7a':'#2fd39a',shape:'circle',size:Math.min(3,1+Math.log10(o.usd/Math.max(S.minA,1000))),text:'A '+kusd(o.usd)})));
+  const snap=t=>Math.floor(t/tf)*tf+TZ;
+  for(const e of aster){if(e.s!==S.sym+'USDT'||e.usd<S.minA)continue;const t=snap(Math.floor(e.t/1000));if(t<t0||t>tl)continue;const k=t+e.side;const o=m.get(k)||{t,side:e.side,usd:0};o.usd+=e.usd;m.set(k,o)}
+  const mk=[...m.values()].map(o=>({time:o.t,position:o.side==='long'?'belowBar':'aboveBar',color:o.side==='long'?'#ff5c7a':'#2fd39a',shape:'circle',size:Math.min(3,1+Math.log10(o.usd/Math.max(S.minA,1000))),text:'A '+kusd(o.usd)}));
+  if(S.showStrat&&strat){const sig=(strat.signals||{})[S.sym]||[];
+    for(const x of sig){const te=snap(x.t),tx=snap(x.x);
+      if(te>=t0&&te<=tl)mk.push({time:te,position:x.d>0?'belowBar':'aboveBar',color:x.d>0?'#2fd39a':'#ff5c7a',shape:x.d>0?'arrowUp':'arrowDown',size:1.6,text:(x.d>0?'Лонг ':'Шорт ')+fmtP(x.e)});
+      if(x.w!=='открыта'&&tx>=t0&&tx<=tl)mk.push({time:tx,position:x.d>0?'aboveBar':'belowBar',color:x.R>0?'#2fd39a':'#8b94a3',shape:'circle',size:0.8,text:(x.R>0?'+':'')+x.R.toFixed(1)+'R'});}
+    if(liveSig){const te=snap(liveSig.t);if(te>=t0&&te<=tl)mk.push({time:te,position:liveSig.d>0?'belowBar':'aboveBar',color:'#f0be32',shape:liveSig.d>0?'arrowUp':'arrowDown',size:2,text:'Сигнал: '+(liveSig.d>0?'лонг':'шорт')})}}
+  candles.setMarkers(mk.sort((a,b)=>a.time-b.time));
 }
 
 /* ---------- overlay: wall heatmap + HL liquidation bars ---------- */
@@ -440,7 +462,7 @@ setInterval(drawOv,600);
 /* ---------- controls ---------- */
 $('#sym').innerHTML=SYMS.map(s=>`<option value="${s}">${s}USDT</option>`).join('');$('#sym').value=S.sym;
 $('#tf').innerHTML=Object.keys(TF).map(t=>`<button data-v="${t}" class="${t===S.tf?'on':''}">${t.replace('m','м').replace('h','ч').replace('d','д')}</button>`).join('');
-$('#book').value=S.book;$('#toBn').checked=S.toBn;$('#bucket').value=S.bucket;$('#mult').value=S.mult;$('#top').value=S.top;$('#minA').value=S.minA;$('#allSym').checked=S.allSym;$('#onlyW').checked=S.onlyW;
+$('#book').value=S.book;$('#toBn').checked=S.toBn;$('#bucket').value=S.bucket;$('#mult').value=S.mult;$('#top').value=S.top;$('#minA').value=S.minA;$('#allSym').checked=S.allSym;$('#onlyW').checked=S.onlyW;$('#showStrat').checked=S.showStrat;
 [...$('#hlSide').children].forEach(b=>b.classList.toggle('on',b.dataset.v===S.side));
 $('#sym').onchange=e=>{S.sym=e.target.value;save();restart()};
 $('#tf').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.tf=b.dataset.v;save();[...$('#tf').children].forEach(x=>x.classList.toggle('on',x===b));gen++;loadBars(gen).catch(err=>setSt('#stB','bad','Binance: '+err.message))};
@@ -451,6 +473,7 @@ $('#mult').onchange=e=>{S.mult=Math.max(1,+e.target.value||4);save();hist=[];boo
 $('#top').onchange=e=>{S.top=Math.max(0,Math.min(600,+e.target.value||0));save();leadersAt=0;scanHL()};
 $('#minA').onchange=e=>{S.minA=Math.max(0,+e.target.value||0);save();renderAster();setMarkers()};
 $('#allSym').onchange=e=>{S.allSym=e.target.checked;save();renderAster()};
+$('#showStrat').onchange=e=>{S.showStrat=e.target.checked;save();setMarkers();drawStratLines()};
 $('#onlyW').onchange=e=>{S.onlyW=e.target.checked;save();renderHL();drawOv()};
 $('#hlSide').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.side=b.dataset.v;save();[...$('#hlSide').children].forEach(x=>x.classList.toggle('on',x===b));renderHL()};
 document.querySelector('.tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id==='p-'+b.dataset.t))};
@@ -469,11 +492,66 @@ async function loadServer(g){
   }catch(e){if(g===gen){srv=null;srvWalls=[];setSt('#stS','wait','История с сервера · ещё нет данных')}}
 }
 setInterval(()=>loadServer(gen),180000);
+/* ---------- стратегия 4ч: результаты бэктеста, сделки на графике, сигнал по последней закрытой свече ---------- */
+const STRAT_URL='https://raw.githubusercontent.com/kosenkovanastasia25-droid/levels/backtest4h/results4h.json';
+let strat=null,stratLines=[],liveSig=null,liveNote='';
+const ema=(arr,len)=>{const a=2/(len+1);let e=arr[0];return arr.map(v=>e=v*a+e*(1-a))};
+async function liveCheck(){
+  liveSig=null;liveNote='';
+  const st=strat&&strat.strategy;if(!st)return;
+  if(st.usesOI){liveNote='Стратегия использует открытый интерес фьючерсов, его браузер получить не может. Новые сделки появляются после ежедневного пересчёта на сервере (задержка до суток).';return}
+  try{
+    const k=await bnSpot('klines',{symbol:S.sym+'USDT',interval:'4h',limit:1000});
+    const bs=k.map(r=>({t:r[0]/1000,o:+r[1],h:+r[2],l:+r[3],c:+r[4]}));bs.pop(); // только закрытые свечи
+    const cl=bs.map(b=>b.c),e50=ema(cl,50),e100=ema(cl,100);
+    bs.forEach((b,i)=>{const p=bs[i-1];b.tr=p?Math.max(b.h-b.l,Math.abs(b.h-p.c),Math.abs(b.l-p.c)):b.h-b.l;let s=0,c=0;for(let j=Math.max(0,i-13);j<=i;j++){s+=bs[j].tr;c++}b.atr=s/c;b.e50=e50[i];b.e100=e100[i]});
+    const i=bs.length-1,b=bs[i],p=st.params,rng=b.h-b.l;
+    const hiN=L=>{let m=-Infinity;for(let j=i-L;j<i;j++)m=Math.max(m,bs[j].h);return m},loN=L=>{let m=Infinity;for(let j=i-L;j<i;j++)m=Math.min(m,bs[j].l);return m};
+    let s=null;
+    if(st.id==='sweep'&&rng>=p.k*bs[i-1].atr){
+      if(b.l<loN(p.L)&&(b.c-b.l)/rng>=p.w)s={d:1,sl:b.l-0.2*b.atr};
+      else if(b.h>hiN(p.L)&&(b.h-b.c)/rng>=p.w)s={d:-1,sl:b.h+0.2*b.atr};
+    }else if(st.id==='breakout'){
+      if(b.c>hiN(p.N)&&(!p.ema||b.c>b['e'+p.ema]))s={d:1,sl:b.c-p.sl*b.atr};
+      else if(b.c<loN(p.N)&&(!p.ema||b.c<b['e'+p.ema]))s={d:-1,sl:b.c+p.sl*b.atr};
+    }
+    const next=new Date((b.t+8*3600)*1000);
+    if(s){const e=b.c,risk=Math.abs(e-s.sl);liveSig={...s,t:b.t+4*3600,e,tp:p.tp?e+s.d*p.tp*risk:null};liveNote=`Сигнал на закрытии 4ч свечи ${new Date((b.t+4*3600)*1000).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}.`}
+    else liveNote=`На последней закрытой 4ч свече сигнала нет. Следующая проверка после закрытия свечи в ${next.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}.`;
+  }catch(e){liveNote='Не удалось проверить сигнал: '+e.message}
+}
+function drawStratLines(){
+  for(const l of stratLines)candles.removePriceLine(l);stratLines=[];
+  if(!S.showStrat||!strat)return;
+  const sig=(strat.signals||{})[S.sym]||[],open=sig.filter(x=>x.w==='открыта').at(-1),cur=liveSig||open;if(!cur)return;
+  const L=(price,color,title)=>price!=null&&stratLines.push(candles.createPriceLine({price,color,lineWidth:2,lineStyle:0,axisLabelVisible:true,title}));
+  L(cur.e,'#e6eaf0','вход');L(cur.sl,'#ff5c7a','стоп');L(cur.tp,'#2fd39a','цель');
+}
+function renderStrat(){
+  const box=$('#stratBox');if(!strat||!strat.strategy){box.innerHTML='<div class="empty">Результаты стратегии ещё не готовы.</div>';return}
+  const st=strat.strategy,sig=(strat.signals||{})[S.sym]||[],covered=strat.syms.includes(S.sym+'USDT');
+  const f=(v,d=2)=>(v>0?'+':'')+Number(v).toFixed(d),cl=v=>v>0?'up':v<0?'dn':'';
+  const recent=sig.slice(-12).reverse();
+  box.innerHTML=`<h3 style="margin-top:0">${esc(st.name)}${st.pass?'<span class="sbadge ok">прошла проверку</span>':'<span class="sbadge no">кандидат, проверку не прошла</span>'}</h3>
+    <ol class="rules">${st.rules.map(r=>`<li>${esc(r)}</li>`).join('')}</ol>
+    <div class="sub">Проверка на отложенном годе (все ${strat.syms.length} монет):</div>
+    <div class="sgrid"><div><small>Сделок</small><b>${st.test.n}</b></div><div><small>Итого</small><b class="${cl(st.test.totalR)}">${f(st.test.totalR,1)}R</b></div><div><small>Профит-фактор</small><b>${st.test.pf.toFixed(2)}</b></div>
+    <div><small>Прибыльных</small><b>${st.test.win.toFixed(0)} %</b></div><div><small>Средний</small><b class="${cl(st.test.avgR)}">${f(st.test.avgR)}R</b></div><div><small>Макс. просадка</small><b>${st.test.maxDD.toFixed(1)}R</b></div></div>
+    <div class="live ${liveSig?'on':''}">${liveSig?`<b class="${liveSig.d>0?'up':'dn'}">${liveSig.d>0?'Лонг':'Шорт'} ${esc(S.sym)}</b> · вход ≈ ${fmtP(liveSig.e)} · стоп ${fmtP(liveSig.sl)}${liveSig.tp?` · цель ${fmtP(liveSig.tp)}`:''}<br>`:''}${esc(liveNote)}</div>
+    ${covered?'':`<div class="sub">${esc(S.sym)} не входит в тест (${strat.syms.map(x=>x.replace('USDT','')).join(', ')}) — прошлых сделок нет.</div>`}
+    <h3>Последние сделки ${esc(S.sym)}</h3><div class="trades">${recent.length?recent.map(x=>`<div><span>${new Date(x.t*1000).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'2-digit'})}</span><span class="${x.d>0?'up':'dn'}">${x.d>0?'лонг':'шорт'}</span><span>${fmtP(x.e)} → ${esc(x.w)}</span><span class="r ${cl(x.R)}">${x.w==='открыта'?'идёт':f(x.R,1)+'R'}</span></div>`).join(''):'<div class="empty" style="display:block;border:0">Сделок нет.</div>'}</div>
+    <div class="sub" style="margin-top:8px">Стрелки на графике — входы, кружки — выходы с результатом в R (1R — риск до стопа). Учтены комиссии 0,12 %. Это проверка на истории, а не инвестиционная рекомендация. <a href="./backtest4h.html" style="color:#8fb0ff">Подробный отчёт</a></div>`;
+}
+async function loadStrat(){
+  try{const r=await fetch(STRAT_URL+'?'+Math.floor(Date.now()/600000));if(!r.ok)throw new Error('HTTP '+r.status);strat=await r.json()}catch(e){strat=null}
+  await liveCheck();renderStrat();setMarkers();drawStratLines();
+}
+setInterval(()=>{liveCheck().then(()=>{renderStrat();setMarkers();drawStratLines()})},15*60e3);
 async function restart(){
   gen++;hlGen++;const g=gen;hist=[];srv=null;srvWalls=[];imbStore=LS.get('imb_'+S.sym,[]);imbNow=null;walls=[];iser.forEach(s=>s.setData([]));
   for(const l of wallLines)candles.removePriceLine(l);wallLines=[];$('#hlCards').innerHTML='';
   try{await loadBars(g)}catch(e){setSt('#stB','bad','Binance недоступен: '+e.message);return}
-  ticker();bookTick(g);scanHL();renderAster();loadServer(g);
+  ticker();bookTick(g);scanHL();renderAster();loadServer(g);loadStrat();
 }
 setInterval(()=>bookTick(gen),5000);
 setInterval(ticker,30000);
