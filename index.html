@@ -504,7 +504,7 @@ chart.subscribeCrosshairMove(p=>{
   const card=$('#liqCard');if(!p||!p.point||p.point.x<0){card.style.display='none';return}
   let best=null,bd=8;for(const c of clusters()){const y=candles.priceToCoordinate(c.p);if(y==null)continue;const d=Math.abs(y-p.point.y);if(d<bd){bd=d;best=c}}
   if(!best){card.style.display='none';return}
-  const bar=(p.seriesData&&p.seriesData.get(candles))||bars.at(-1),tf=TF[S.tf],d=(best.p-bar.c)/bar.c*100,n=best.items.length;
+  const sd=p.seriesData&&p.seriesData.get(candles),bar=sd&&sd.close!=null?{c:sd.close,time:sd.time}:bars.at(-1),tf=TF[S.tf],d=(best.p-bar.c)/bar.c*100,n=best.items.length;
   const liqd=best.items.some(v=>v.status==='liq'),fmtT=t=>new Date((t-TZ)*1000).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
   card.className='liqcard '+best.side;
   card.innerHTML=`<div class="t"><b>Ликвидация ${best.side==='long'?'лонгов':'шортов'}</b><span>${usd(best.usd)} · ${n} ${pl(n,'позиция','позиции','позиций')}</span>${liqd?'<span class="badge liq">ликвидирован</span>':''}</div>
