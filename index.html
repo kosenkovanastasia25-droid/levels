@@ -455,7 +455,7 @@ function paint(){
   if(ov.width!==Math.round(r.width*dp)||ov.height!==Math.round(r.height*dp)){ov.width=Math.round(r.width*dp);ov.height=Math.round(r.height*dp)}
   ctx.setTransform(dp,0,0,dp,0,0);ctx.clearRect(0,0,r.width,r.height);
   if(!bars.length)return;
-  const ts=chart.timeScale(),W=ts.width(),H=r.height-ts.height(),tf=TF[S.tf],t0=bars[0].time;
+  const ts=chart.timeScale(),W=ts.width()||Math.max(0,r.width-chart.priceScale('right').width()),H=r.height-ts.height(),tf=TF[S.tf],t0=bars[0].time;
   const xOf=t=>ts.logicalToCoordinate((t-t0)/tf);
   ctx.save();ctx.beginPath();ctx.rect(0,0,W,H);ctx.clip();
   const h0=hist.length?hist[0].t:Infinity,all=srvWalls.filter(x=>x.t<h0).concat(hist);
