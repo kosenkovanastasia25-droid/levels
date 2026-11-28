@@ -10,7 +10,7 @@ const PUBLISH_EVERY = 180;                        // публикация в в�
 const PREV = process.env.PREV_DIR || 'prev/data';
 const OUT = process.env.OUT_DIR || 'out/data';
 const IMB_KEEP = 7 * 86400, WALL_KEEP = 3 * 86400, WALL_EVERY = 300;
-const BUCKET = 0.05, MULT = 3, PCS = [1, 2.5, 5];
+const BUCKET = 0.05, MULT = 3, PCS = [1, 2.5, 5, 10, 25];
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toISOString(), ...a);
@@ -74,7 +74,7 @@ function walls(bk, price) {
     return arr.map((o, i) => {
       const nb = arr.slice(Math.max(0, i - 12), i + 13).filter(x => x !== o).map(x => x.usd);
       return { ...o, score: o.usd / (median(nb) || med) };
-    }).filter(o => o.score >= MULT && o.usd >= med * 1.5).sort((a, b) => b.usd - a.usd).slice(0, 8);
+    }).filter(o => o.score >= MULT && o.usd >= med * 1.5).sort((a, b) => b.usd - a.usd).slice(0, 12);
   };
   return [...pick(1), ...pick(0)].map(o => [+o.p.toPrecision(10), o.side, Math.round(o.usd / 1000) * 1000]);
 }

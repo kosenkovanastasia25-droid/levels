@@ -43,6 +43,14 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:0;min-height:cal
 #ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .ohlc{position:absolute;left:10px;top:8px;z-index:3;font:12.5px "JetBrains Mono",monospace;color:var(--mute);pointer-events:none;background:rgba(15,18,23,.75);padding:3px 7px;border-radius:6px}
 .ohlc b{font-weight:500}
+.liqsum{position:absolute;z-index:3;pointer-events:none;font:12px/1.45 "JetBrains Mono",monospace;color:var(--mute);background:rgba(15,18,23,.55);padding:3px 6px;border-radius:6px;display:none;min-width:200px}
+.liqsum b{font:600 12.5px Inter,sans-serif}.liqsum .row2{display:flex;justify-content:space-between;gap:14px}.liqsum .row2 span:last-child{color:var(--ink)}
+.liqcard{position:absolute;z-index:4;pointer-events:none;display:none;width:min(460px,calc(100% - 100px));background:#1b2029;border:1px solid #8a6d2a;border-radius:10px;padding:10px 12px;font-size:13.5px;box-shadow:0 8px 24px rgba(0,0,0,.45)}
+.liqcard .t{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:15px}.liqcard .t b{font-weight:500}
+.liqcard.long .t b{color:var(--long)}.liqcard.short .t b{color:var(--long)}
+.liqcard .w{color:var(--ask)}.liqcard .n{color:var(--mute);font-size:12.5px}
+.liqcard .pos{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font:12.5px "JetBrains Mono",monospace;color:var(--mute);border-top:1px solid var(--line);margin-top:8px;padding-top:8px}
+.liqcard .pos b{color:var(--ink);font-weight:500}
 .imb{border-top:1px solid var(--line)}
 .chips{display:flex;flex-wrap:wrap;gap:8px;padding:8px 12px}
 .chip{display:inline-flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:4px 12px;font:13.5px "JetBrains Mono",monospace;white-space:nowrap}
@@ -113,6 +121,7 @@ summary{cursor:pointer;min-height:36px;display:flex;align-items:center;font-weig
       <option value="both">Стакан: спот + фьючерсы</option>
     </select>
     <label class="chk"><input type="checkbox" id="toBn"> HL по цене Binance</label>
+    <label class="chk"><input type="checkbox" id="showReg"> канал регрессии</label>
   </div>
 </header>
 <main>
@@ -124,11 +133,11 @@ summary{cursor:pointer;min-height:36px;display:flex;align-items:center;font-weig
       <span><i style="background:var(--short)"></i>ликвидации шортов HL</span>
       <span><i class="dot" style="background:var(--long)"></i><i class="dot" style="background:var(--short);margin-left:-3px"></i>ликвидации Aster</span>
     </div>
-    <div class="fig"><div id="main"></div><canvas id="ov"></canvas><div class="ohlc" id="ohlc"></div></div>
+    <div class="fig"><div id="main"></div><canvas id="ov"></canvas><div class="ohlc" id="ohlc"></div><div class="liqsum" id="sumS"></div><div class="liqsum" id="sumL"></div><div class="liqcard" id="liqCard"></div></div>
     <div class="imb">
       <div class="chips" id="chips"></div>
       <div class="imbfig"><div id="imbc"></div></div>
-      <div class="imbnote">Перекос стакана в пределах ±1 / 2.5 / 5 % от цены: (bid − ask) / (bid + ask) × 100. Плюс — заявок на покупку больше. Точка на каждую свечу — среднее за свечу. Считается по стакану Binance; где он не достаёт до нужной глубины (метка HL), — по агрегированному стакану Hyperliquid. История собирается сервером (GitHub Actions) раз в минуту круглосуточно и хранится 7 дней; свежие точки дорисовываются из браузера.</div>
+      <div class="imbnote">Перекос стакана в пределах ±1 / 2.5 / 5 / 10 / 25 % от цены: (bid − ask) / (bid + ask) × 100. Плюс — заявок на покупку больше. Точка на каждую свечу — среднее за свечу. Считается по стакану Binance; где он не достаёт до нужной глубины (метка HL), — по агрегированному стакану Hyperliquid. История собирается сервером (GitHub Actions) раз в минуту круглосуточно и хранится 7 дней; свежие точки дорисовываются из браузера.</div>
     </div>
     <div class="st" id="st"><span id="stB" class="wait">Binance</span><span id="stH" class="wait">Hyperliquid</span><span id="stA" class="wait">Aster</span><span id="stS" class="wait">История с сервера</span></div>
   </section>
@@ -147,6 +156,8 @@ summary{cursor:pointer;min-height:36px;display:flex;align-items:center;font-weig
         <summary>Настройки уровней</summary>
         <div class="set"><label for="bucket">Шаг группировки, % цены</label><input type="number" id="bucket" step="0.01" min="0.01" max="1"></div>
         <div class="set"><label for="mult">Стена = во сколько раз крупнее соседних уровней</label><input type="number" id="mult" step="0.5" min="1" max="50"></div>
+        <div class="set"><label for="regN">Канал регрессии: свечей</label><input type="number" id="regN" step="10" min="20" max="600"></div>
+        <div class="set"><label for="regK">Канал регрессии: ширина, σ</label><input type="number" id="regK" step="0.25" min="0.5" max="4"></div>
       </details>
     </div>
     <div class="pane" id="p-hl">
@@ -182,7 +193,7 @@ summary{cursor:pointer;min-height:36px;display:flex;align-items:center;font-weig
 const $=s=>document.querySelector(s);
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k,d){try{const v=localStorage.getItem('lvl_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('lvl_'+k,JSON.stringify(v))}catch(e){}}};
-const S=Object.assign({sym:'BTC',tf:'15m',book:'spot',bucket:0.05,mult:3,top:300,toBn:false,minA:5000,allSym:false,side:'all',onlyW:false,showStrat:true},LS.get('cfg',{}));
+const S=Object.assign({sym:'BTC',tf:'15m',book:'spot',bucket:0.05,mult:3,top:300,toBn:false,minA:5000,allSym:false,side:'all',onlyW:false,showStrat:true,showReg:true,regN:150,regK:2},LS.get('cfg',{}));
 const save=()=>LS.set('cfg',S);
 let watch=new Set(LS.get('watch',[]));
 const SYMS=['BTC','ETH','SOL','XRP','DOGE','BNB','HYPE','SUI','LINK','AVAX'];
@@ -219,15 +230,15 @@ async function hl(body){const r=await fetch(HL,{method:'POST',headers:{'Content-
 const LW=LightweightCharts;
 const base={autoSize:true,layout:{background:{color:'transparent'},textColor:'#8b94a3',fontFamily:'JetBrains Mono, monospace',fontSize:11},grid:{vertLines:{color:'rgba(255,255,255,.035)'},horzLines:{color:'rgba(255,255,255,.035)'}},rightPriceScale:{borderColor:'#252c36'},timeScale:{borderColor:'#252c36',timeVisible:true},localization:{locale:'ru-RU'}};
 const chart=LW.createChart($('#main'),{...base,crosshair:{mode:0},rightPriceScale:{...base.rightPriceScale,minimumWidth:84},timeScale:{...base.timeScale,rightOffset:14,visible:false}});
-const candles=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',borderVisible:false,priceLineColor:'#ef5350'});
+const candles=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',borderVisible:false,priceLineColor:'#ef5350',lastValueVisible:false});
 /* шкала цены охватывает стены стакана и ближайшие ликвидации (±4 % от цены) */
 candles.applyOptions({autoscaleInfoProvider:orig=>{const r=orig();if(!r||!last)return r;let lo=r.priceRange.minValue,hi=r.priceRange.maxValue;
   const near=p=>Math.abs(p-last)/last<0.04;
   for(const w of walls)if(near(w.p)){lo=Math.min(lo,w.p);hi=Math.max(hi,w.p)}
   for(const c of clusters())if(!c.done&&near(c.p)){lo=Math.min(lo,c.p);hi=Math.max(hi,c.p)}
   return{priceRange:{minValue:lo,maxValue:hi},margins:r.margins}}});
-const ichart=LW.createChart($('#imbc'),{...base,crosshair:{mode:0},rightPriceScale:{...base.rightPriceScale,minimumWidth:84,scaleMargins:{top:.08,bottom:.08}},timeScale:{...base.timeScale,rightOffset:14}});
-const ICOL=['#9aa3b0','#ff5c7a','#2fd39a'];
+const ichart=LW.createChart($('#imbc'),{...base,crosshair:{mode:0},rightPriceScale:{...base.rightPriceScale,minimumWidth:84,invertScale:true,scaleMargins:{top:.08,bottom:.08}},timeScale:{...base.timeScale,rightOffset:14}});
+const ICOL=['#9aa3b0','#ff5c7a','#2fd39a','#4c7dff','#e6eaf0'];let extLines=[];
 const iser=ICOL.map(c=>ichart.addLineSeries({color:c,lineWidth:1.5,priceLineVisible:false,lastValueVisible:true,priceFormat:{type:'custom',formatter:v=>v.toFixed(1)}}));
 iser[0].createPriceLine({price:0,color:'#3a4452',lineWidth:1,lineStyle:2,axisLabelVisible:false});
 /* нижний график идёт по той же шкале времени, что и свечи */
@@ -298,14 +309,14 @@ async function bookTick(g){
   }catch(e){setSt('#stB','bad','Binance: '+e.message)}
 }
 /* ---------- перекос стакана ±1/2.5/5 % ---------- */
-const PCS=[1,2.5,5];
+const PCS=[1,2.5,5,10,25];
 async function hlBook(n){const j=await hl({type:'l2Book',coin:S.sym,nSigFigs:n});const[b,a]=j.levels;const bids=b.map(x=>[+x.px,+x.sz]),asks=a.map(x=>[+x.px,+x.sz]);return{bids,asks,lo:Math.min(...bids.map(x=>x[0])),hi:Math.max(...asks.map(x=>x[0]))}}
 async function imbTickFn(bk,g){
   const cov=(b,pc)=>b&&b.lo<=last*(1-pc/100)&&b.hi>=last*(1+pc/100);
   const bn={...bk,lo:wInfo.lo,hi:wInfo.hi};let h3=null,h2=null;
   if(PCS.some(pc=>!cov(bn,pc))){try{h3=await hlBook(3);if(PCS.some(pc=>!cov(bn,pc)&&!cov(h3,pc)))h2=await hlBook(2)}catch(e){}}
   if(g!==gen)return;
-  const res=PCS.map(pc=>{const src=cov(bn,pc)?bn:cov(h3,pc)?h3:cov(h2,pc)?h2:(h2||h3||bn);return{v:imbalance(src,last,[pc])[0],src:src===bn?'':'HL'}});
+  const res=PCS.map(pc=>{const src=cov(bn,pc)?bn:cov(h3,pc)?h3:cov(h2,pc)?h2:(h2||h3||bn);return{v:imbalance(src,last,[pc])[0],src:src===bn?'':cov(src,pc)?'HL':'HL≈'}});
   imbNow=res;const t=Math.floor(now()/1000);
   imbStore.push([t,...res.map(r=>Math.round(r.v*100)/100)]);if(imbStore.length>15000)imbStore.splice(0,imbStore.length-15000);
   if(++imbTick%6===0)LS.set('imb_'+S.sym,imbStore);
@@ -314,15 +325,19 @@ async function imbTickFn(bk,g){
 function renderImb(){
   if(!bars.length)return;const tf=TF[S.tf];imbByBar=new Map();
   const sr=srv&&srv.imb||[],lastS=sr.length?sr.at(-1)[0]+60:0;
-  for(const r of sr.concat(imbStore.filter(x=>x[0]>=lastS))){const k=Math.floor(r[0]/tf)*tf+TZ;let o=imbByBar.get(k);if(!o){o=[0,0,0,0];imbByBar.set(k,o)}o[0]++;o[1]+=r[1];o[2]+=r[2];o[3]+=r[3]}
-  PCS.forEach((_,i)=>iser[i].setData(bars.map(b=>{const o=imbByBar.get(b.time);return o?{time:b.time,value:o[i+1]/o[0]}:{time:b.time}})));
+  for(const r of sr.concat(imbStore.filter(x=>x[0]>=lastS))){const k=Math.floor(r[0]/tf)*tf+TZ;let o=imbByBar.get(k);if(!o){o={n:PCS.map(()=>0),s:PCS.map(()=>0)};imbByBar.set(k,o)}
+    PCS.forEach((_,i)=>{const v=r[i+1];if(v!=null&&isFinite(v)){o.n[i]++;o.s[i]+=v}})}
+  let mn=Infinity,mx=-Infinity;
+  PCS.forEach((_,i)=>iser[i].setData(bars.map(b=>{const o=imbByBar.get(b.time);if(!o||!o.n[i])return{time:b.time};const v=o.s[i]/o.n[i];mn=Math.min(mn,v);mx=Math.max(mx,v);return{time:b.time,value:v}})));
+  for(const l of extLines)iser[0].removePriceLine(l);extLines=[];
+  if(isFinite(mn)&&mx>mn){extLines=[iser[0].createPriceLine({price:mn,color:'#b08a3c',lineWidth:1,lineStyle:1,axisLabelVisible:true,title:''}),iser[0].createPriceLine({price:mx,color:'#9b7dff',lineWidth:1,lineStyle:1,axisLabelVisible:true,title:''})]}
   syncNow();renderChips();
 }
 function renderChips(time){
   let vals,when='';
-  if(time!=null){const o=imbByBar.get(time);if(!o){$('#chips').innerHTML='<span class="when">Нет данных о стакане за эту свечу</span>';return}vals=[1,2,3].map(i=>({v:o[i]/o[0],src:''}));when='<span class="when">среднее за свечу</span>'}
+  if(time!=null){const o=imbByBar.get(time);if(!o){$('#chips').innerHTML='<span class="when">Нет данных о стакане за эту свечу</span>';return}vals=PCS.map((_,i)=>({v:o.n[i]?o.s[i]/o.n[i]:NaN,src:''}));when='<span class="when">среднее за свечу</span>'}
   else{if(!imbNow)return;vals=imbNow;when='<span class="when">сейчас</span>'}
-  $('#chips').innerHTML=vals.map((r,i)=>`<span class="chip"><i style="background:${ICOL[i]}"></i>${PCS[i]}% <b class="${r.v>=0?'up':'dn'}">${r.v>=0?'+':''}${r.v.toFixed(2)}</b>${r.src?` <small title="Binance не достаёт до этой глубины — по стакану Hyperliquid">HL</small>`:''}</span>`).join('')+when;
+  $('#chips').innerHTML=vals.map((r,i)=>`<span class="chip"><i style="background:${ICOL[i]}"></i>${PCS[i]}% <b class="${r.v>=0?'up':'dn'}">${isFinite(r.v)?(r.v>=0?'+':'')+r.v.toFixed(2):'—'}</b>${r.src?` <small title="${r.src==='HL≈'?'Даже стакан Hyperliquid не достаёт до этой глубины — оценка по доступной части':'Binance не достаёт до этой глубины — по агрегированному стакану Hyperliquid'}">${r.src}</small>`:''}</span>`).join('')+when;
 }
 const onHover=p=>renderChips(p&&p.time!=null&&p.point&&p.point.x>=0?p.time:null);
 chart.subscribeCrosshairMove(onHover);ichart.subscribeCrosshairMove(onHover);
@@ -453,16 +468,64 @@ function paint(){
     ctx.fillStyle=`rgba(${C[c.side]},${c.done?.25:.75})`;ctx.fillRect(W-w,y-3,w,6);
     if(top.includes(c)){ctx.strokeStyle=`rgba(${C[c.side]},.55)`;ctx.setLineDash([5,5]);ctx.beginPath();ctx.moveTo(0,y+.5);ctx.lineTo(W-w,y+.5);ctx.stroke();ctx.setLineDash([]);
       ctx.font='11px JetBrains Mono, monospace';ctx.fillStyle=`rgb(${C[c.side]})`;const lbl=`HL ${c.side==='long'?'лонги':'шорты'} ${kusd(c.usd)}`;ctx.fillText(lbl,Math.max(4,W-w-ctx.measureText(lbl).width-8),y-6)}}
+  /* канал линейной регрессии по последним N свечам, продлён вправо */
+  if(S.showReg&&bars.length>20){
+    const N=Math.min(S.regN,bars.length),i0=bars.length-N;let sx=0,sy=0,sxx=0,sxy=0;
+    for(let i=i0;i<bars.length;i++){const x=i-i0,y=bars[i].c;sx+=x;sy+=y;sxx+=x*x;sxy+=x*y}
+    const k=(N*sxy-sx*sy)/(N*sxx-sx*sx),b0=(sy-k*sx)/N;let se=0;for(let i=i0;i<bars.length;i++){const d=bars[i].c-(b0+k*(i-i0));se+=d*d}
+    const sd=Math.sqrt(se/N)*S.regK,ext=Math.round(N*.3),xa=ts.logicalToCoordinate(i0),xb=ts.logicalToCoordinate(bars.length-1+ext);
+    const pv=i=>b0+k*(i-i0),Y=v=>candles.priceToCoordinate(v);
+    if(xa!=null&&xb!=null){const ia=i0,ib=bars.length-1+ext,u1=Y(pv(ia)+sd),u2=Y(pv(ib)+sd),l1=Y(pv(ia)-sd),l2=Y(pv(ib)-sd),m1=Y(pv(ia)),m2=Y(pv(ib));
+      if([u1,u2,l1,l2,m1,m2].every(v=>v!=null)){
+        ctx.fillStyle='rgba(150,175,205,.075)';ctx.beginPath();ctx.moveTo(xa,u1);ctx.lineTo(xb,u2);ctx.lineTo(xb,l2);ctx.lineTo(xa,l1);ctx.closePath();ctx.fill();
+        ctx.strokeStyle='rgba(165,225,220,.85)';ctx.lineWidth=1.3;ctx.beginPath();ctx.moveTo(xa,u1);ctx.lineTo(xb,u2);ctx.moveTo(xa,l1);ctx.lineTo(xb,l2);ctx.stroke();
+        ctx.setLineDash([7,6]);ctx.strokeStyle='rgba(165,225,220,.6)';ctx.beginPath();ctx.moveTo(xa,m1);ctx.lineTo(xb,m2);ctx.stroke();ctx.setLineDash([]);ctx.lineWidth=1}}}
   ctx.restore();
+  /* сводка ликвидаций Hyperliquid по удалению от цены */
+  const yl=candles.priceToCoordinate(last),open=[...hlPos.values()].filter(v=>v.coin===S.sym&&v.status==='open'&&v.liq>0),rr=ratio();
+  const sS=$('#sumS'),sL=$('#sumL');
+  if(open.length&&yl!=null){
+    const sh=open.filter(v=>v.szi<0),lo=open.filter(v=>v.szi>0),tS=sh.reduce((a,v)=>a+v.usd,0),tL=lo.reduce((a,v)=>a+v.usd,0),tot=tS+tL||1;
+    const cum=(arr,dir,pc)=>arr.filter(v=>{const p=v.liq*rr;return dir>0?p>last&&p<=last*(1+pc/100):p<last&&p>=last*(1-pc/100)}).reduce((a,v)=>a+v.usd,0);
+    const rows=(arr,dir)=>[2,5,10,25].map(pc=>`<div class="row2"><span>при ${dir>0?'росте':'падении'} на ${pc} %</span><span>${usd(cum(arr,dir,pc))}</span></div>`).join('');
+    sS.innerHTML=`<b style="color:var(--long)">Шорты ${Math.round(tS/tot*100)} %: ликвидации</b>${rows(sh,1)}`;
+    sL.innerHTML=`<b style="color:var(--short)">Лонги ${Math.round(tL/tot*100)} %: ликвидации</b>${rows(lo,-1)}`;
+    sS.style.display=sL.style.display='block';sS.style.right=sL.style.right=(r.width-W+6)+'px';
+    sS.style.top=Math.max(4,yl-sS.offsetHeight-12)+'px';sL.style.top=Math.min(H-sL.offsetHeight-4,yl+12)+'px';
+  }else{sS.style.display=sL.style.display='none'}
+  /* своя метка текущей цены с отсчётом до закрытия свечи */
+  if(yl!=null&&yl>=0&&yl<=H){const lb=bars.at(-1),up=lb.c>=lb.o,left=Math.max(0,Math.floor((lb.time-TZ+tf)-now()/1000));
+    const hh=Math.floor(left/3600),mm=Math.floor(left%3600/60),ss=left%60,cd=(hh?hh+':'+String(mm).padStart(2,'0'):String(mm).padStart(2,'0'))+':'+String(ss).padStart(2,'0');
+    const aw=r.width-W;ctx.fillStyle=up?'#26a69a':'#ef5350';ctx.fillRect(W+1,yl-16,aw-1,32);
+    ctx.fillStyle='#fff';ctx.font='500 11.5px JetBrains Mono, monospace';ctx.fillText(fmtP(last),W+6,yl-3);ctx.fillStyle='rgba(255,255,255,.8)';ctx.fillText(cd,W+6,yl+12)}
 }
+/* карточка ликвидации при наведении на уровень */
+chart.subscribeCrosshairMove(p=>{
+  const card=$('#liqCard');if(!p||!p.point||p.point.x<0){card.style.display='none';return}
+  let best=null,bd=8;for(const c of clusters()){const y=candles.priceToCoordinate(c.p);if(y==null)continue;const d=Math.abs(y-p.point.y);if(d<bd){bd=d;best=c}}
+  if(!best){card.style.display='none';return}
+  const bar=(p.seriesData&&p.seriesData.get(candles))||bars.at(-1),tf=TF[S.tf],d=(best.p-bar.c)/bar.c*100,n=best.items.length;
+  const liqd=best.items.some(v=>v.status==='liq'),fmtT=t=>new Date((t-TZ)*1000).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+  card.className='liqcard '+best.side;
+  card.innerHTML=`<div class="t"><b>Ликвидация ${best.side==='long'?'лонгов':'шортов'}</b><span>${usd(best.usd)} · ${n} ${pl(n,'позиция','позиции','позиций')}</span>${liqd?'<span class="badge liq">ликвидирован</span>':''}</div>
+    <div>При ${best.side==='long'?'падении':'росте'} до <span class="num">${fmtP(best.p)}</span> ${S.toBn?'по цене Binance':'на Hyperliquid'}</div>
+    <div class="w">на ${Math.abs(d).toFixed(2)} % ${d>=0?'выше':'ниже'} закрытия этой свечи</div>
+    <div>${S.toBn?'Цена сдвинута на цену Binance.':'Цена Hyperliquid как есть: по ней биржа и ликвидирует.'}</div>
+    <div class="n">${S.toBn?'Снимите «HL по цене Binance», чтобы видеть исходную цену Hyperliquid.':'«HL по цене Binance» сдвинет её на цену графика.'}</div>
+    <div class="n">Свеча ${fmtT(bar.time)}–${new Date((bar.time-TZ+tf)*1000).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}</div>
+    ${best.items.slice().sort((a,b)=>b.usd-a.usd).slice(0,4).map(v=>`<div class="pos"><b>${esc(v.addr.slice(0,6))}…${esc(v.addr.slice(-4))}</b><span>Hyperliquid</span><b>${usd(v.usd)}</b><b>${esc(v.lev||'?')}x ${v.levType==='isolated'?'изол.':'кросс'}</b><span>счёт ${usd(v.acct)}</span>${v.status==='liq'?`<span class="badge liq">ликвидирован ${esc(tm(v.endAt))}</span>`:''}</div>`).join('')}`;
+  card.style.display='block';const fr=$('#main').getBoundingClientRect();
+  const x=Math.min(Math.max(8,p.point.x+16),fr.width-card.offsetWidth-90),y=p.point.y-card.offsetHeight-12;
+  card.style.left=x+'px';card.style.top=(y<4?p.point.y+16:y)+'px';
+});
 chart.timeScale().subscribeVisibleLogicalRangeChange(drawOv);
 const ro=new ResizeObserver(drawOv);ro.observe(ov);
-setInterval(drawOv,600);
+setInterval(drawOv,500);
 
 /* ---------- controls ---------- */
 $('#sym').innerHTML=SYMS.map(s=>`<option value="${s}">${s}USDT</option>`).join('');$('#sym').value=S.sym;
 $('#tf').innerHTML=Object.keys(TF).map(t=>`<button data-v="${t}" class="${t===S.tf?'on':''}">${t.replace('m','м').replace('h','ч').replace('d','д')}</button>`).join('');
-$('#book').value=S.book;$('#toBn').checked=S.toBn;$('#bucket').value=S.bucket;$('#mult').value=S.mult;$('#top').value=S.top;$('#minA').value=S.minA;$('#allSym').checked=S.allSym;$('#onlyW').checked=S.onlyW;$('#showStrat').checked=S.showStrat;
+$('#book').value=S.book;$('#toBn').checked=S.toBn;$('#bucket').value=S.bucket;$('#mult').value=S.mult;$('#top').value=S.top;$('#minA').value=S.minA;$('#allSym').checked=S.allSym;$('#onlyW').checked=S.onlyW;$('#showStrat').checked=S.showStrat;$('#showReg').checked=S.showReg;$('#regN').value=S.regN;$('#regK').value=S.regK;
 [...$('#hlSide').children].forEach(b=>b.classList.toggle('on',b.dataset.v===S.side));
 $('#sym').onchange=e=>{S.sym=e.target.value;save();restart()};
 $('#tf').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.tf=b.dataset.v;save();[...$('#tf').children].forEach(x=>x.classList.toggle('on',x===b));gen++;loadBars(gen).catch(err=>setSt('#stB','bad','Binance: '+err.message))};
@@ -473,6 +536,9 @@ $('#mult').onchange=e=>{S.mult=Math.max(1,+e.target.value||4);save();hist=[];boo
 $('#top').onchange=e=>{S.top=Math.max(0,Math.min(600,+e.target.value||0));save();leadersAt=0;scanHL()};
 $('#minA').onchange=e=>{S.minA=Math.max(0,+e.target.value||0);save();renderAster();setMarkers()};
 $('#allSym').onchange=e=>{S.allSym=e.target.checked;save();renderAster()};
+$('#showReg').onchange=e=>{S.showReg=e.target.checked;save();drawOv()};
+$('#regN').onchange=e=>{S.regN=Math.max(20,Math.min(600,+e.target.value||150));save();drawOv()};
+$('#regK').onchange=e=>{S.regK=Math.max(.5,Math.min(4,+e.target.value||2));save();drawOv()};
 $('#showStrat').onchange=e=>{S.showStrat=e.target.checked;save();setMarkers();drawStratLines()};
 $('#onlyW').onchange=e=>{S.onlyW=e.target.checked;save();renderHL();drawOv()};
 $('#hlSide').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.side=b.dataset.v;save();[...$('#hlSide').children].forEach(x=>x.classList.toggle('on',x===b));renderHL()};
