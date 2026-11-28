@@ -1,0 +1,30 @@
+name: Бэктест стратегий
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'Сколько дней истории'
+        default: '180'
+  schedule:
+    - cron: '17 3 * * 1'
+
+permissions:
+  contents: write
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Бэктест
+        run: node backtest.mjs
+        env:
+          DAYS: ${{ github.event.inputs.days || '180' }}
+          SYMS: BTCUSDT,ETHUSDT,SOLUSDT
+          OUT_DIR: out
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
